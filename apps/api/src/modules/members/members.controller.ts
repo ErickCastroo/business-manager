@@ -60,5 +60,13 @@ export function createMembersController(
     );
     response.json(createSuccessResponse(response, data));
   };
-  return { list, listRoles, invite, inviteByEmail, accept, update };
+  const remove: RequestHandler = async (request, response) => {
+    const data = await service().remove(
+      getBusinessContext(request),
+      resourceId(request),
+      metadata(request, response),
+    );
+    response.json(createSuccessResponse(response, data));
+  };
+  return { list, listRoles, invite, inviteByEmail, accept, update, remove };
 }

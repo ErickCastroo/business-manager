@@ -117,6 +117,12 @@ invitación en asignaciones con claves foráneas. Consumir el código, crear la
 membresía y registrar el evento de auditoría comparten una transacción. Las
 ediciones de rol, estado y sucursales también se auditan en la transacción.
 
+La migración de baja de miembros agrega `BusinessUsers.RemovedAt`. Una baja
+marca la membresía como inactiva, elimina sus asignaciones de sucursal y añade
+un evento `REMOVE` de auditoría en la misma transacción. La fila de membresía
+conserva sus referencias históricas. Si esa persona acepta otra invitación al
+mismo negocio, se usa la misma fila con el nuevo rol y las nuevas asignaciones.
+
 ## Migración
 
 La migración inicial está en:

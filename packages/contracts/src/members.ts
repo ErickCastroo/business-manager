@@ -26,6 +26,11 @@ export const emailInvitationDataSchema = z.strictObject({
   expiresAt: z.iso.datetime(),
 });
 
+export const removedMemberDataSchema = z.strictObject({
+  id: tenantIdSchema,
+  removed: z.literal(true),
+});
+
 export const updateMemberSchema = z
   .strictObject({ roleId: tenantIdSchema, branchIds: memberBranchIdsSchema, isActive: z.boolean() })
   .partial()

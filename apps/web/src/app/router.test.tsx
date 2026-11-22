@@ -70,6 +70,7 @@ function mockApi({
   let memberships = initialMemberships;
   let branches = [mainBranch, northBranch, southBranch];
   let colleague = member;
+  let colleagueRemoved = false;
   const ok = (data: unknown, status = 200) => Response.json({ data }, { status });
   const fetchMock = vi.fn(async (input: string, options?: RequestInit) => {
     const { pathname } = new URL(input);
@@ -115,23 +116,28 @@ function mockApi({
         return ok([
           { ...ownerRole, permissionCodes: ['users.read', 'users.manage'] },
           { ...editorRole, permissionCodes: ['users.read', 'users.manage'] },
-          { ...cashierRole, permissionCodes: [] },
+          {
+            ...cashierRole,
+            permissionCodes: ['business.read', 'sales.create', 'customers.read'],
+          },
         ]);
-      case '/api/v1/users':
+      case '/api/v1/users': {
+        const data = [
+          {
+            ...member,
+            id: '10',
+            email: account.email,
+            firstName: account.firstName,
+            isOwner: true,
+            role: ownerRole,
+          },
+          ...(colleagueRemoved ? [] : [colleague]),
+        ].filter((row) => row.businessId === headers.get('x-business-id'));
         return Response.json({
-          data: [
-            {
-              ...member,
-              id: '10',
-              email: account.email,
-              firstName: account.firstName,
-              isOwner: true,
-              role: ownerRole,
-            },
-            colleague,
-          ].filter((row) => row.businessId === headers.get('x-business-id')),
-          meta: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          data,
+          meta: { page: 1, pageSize: 25, total: data.length, totalPages: 1 },
         });
+      }
       case '/api/v1/users/invitations':
         return ok({ invitationCode: code, expiresAt: '2026-12-01T12:00:00.000Z' }, 201);
       case '/api/v1/users/invitations/email':
@@ -152,6 +158,10 @@ function mockApi({
         ];
         return ok({ ...member, businessId: '20', branchIds: ['21'], email: account.email }, 201);
       case '/api/v1/users/22': {
+        if (options?.method === 'DELETE') {
+          colleagueRemoved = true;
+          return ok({ id: colleague.id, removed: true });
+        }
         const changes = JSON.parse(String(options?.body));
         colleague = {
           ...colleague,
@@ -307,7 +317,7 @@ describe('application router', () => {
     const { user } = renderRoute('/administration');
     await screen.findByRole('table', { name: 'Usuarios del negocio' });
     expect(
-      screen.queryByRole('button', { name: 'Editar acceso de alicia@example.test' }),
+      screen.queryByRole('button', { name: 'Acciones de alicia@example.test' }),
     ).not.toBeInTheDocument();
 
     await user.click(await screen.findByRole('button', { name: 'Invitar usuario' }));
@@ -337,7 +347,8 @@ describe('application router', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Listo' }));
     expect(screen.queryByLabelText('Código de un solo uso')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Editar acceso de caja@example.test' }));
+    await user.click(screen.getByRole('button', { name: 'Acciones de caja@example.test' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Editar' }));
     dialog = await screen.findByRole('dialog', { name: 'Editar acceso' });
     await user.selectOptions(within(dialog).getByLabelText('Rol'), '6');
     await user.click(within(dialog).getByRole('checkbox', { name: /Centro/ }));
@@ -355,6 +366,43 @@ describe('application router', () => {
     expect(await within(screen.getByRole('table')).findByText('Inactivo')).toBeVisible();
   });
 
+  it('offers reversible access changes and requires confirmation before removing a member', async () => {
+    const api = mockApi();
+    const { user } = renderRoute('/administration');
+    const openActions = async () =>
+      user.click(await screen.findByRole('button', { name: 'Acciones de caja@example.test' }));
+    await openActions();
+    const row = screen.getByRole('row', { name: /caja@example\.test/ });
+    await user.click(screen.getByRole('menuitem', { name: 'Desactivar' }));
+    expect(await within(row).findByText('Inactivo')).toBeVisible();
+    const toggle = api.mock.calls.find(([url]) => url.endsWith('/users/22'))?.[1];
+    expect(toggle?.method).toBe('PATCH');
+    expect(JSON.parse(String(toggle?.body))).toEqual({ isActive: false });
+    expect(await screen.findByText('Acceso desactivado.')).toBeVisible();
+
+    await openActions();
+    await user.click(screen.getByRole('menuitem', { name: 'Activar' }));
+    expect(await screen.findByText('Acceso reactivado.')).toBeVisible();
+    expect(within(row).getByText('Activo')).toBeVisible();
+
+    await openActions();
+    await user.click(screen.getByRole('menuitem', { name: 'Eliminar del equipo' }));
+    let confirmation = await screen.findByRole('alertdialog', { name: '¿Eliminar del equipo?' });
+    expect(confirmation).toHaveTextContent('caja@example.test');
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancelar' }));
+    expect(api.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(false);
+
+    await openActions();
+    await user.click(screen.getByRole('menuitem', { name: 'Eliminar del equipo' }));
+    confirmation = await screen.findByRole('alertdialog', { name: '¿Eliminar del equipo?' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Eliminar del equipo' }));
+    expect(await screen.findByText('Usuario eliminado del equipo.')).toBeVisible();
+    const removal = api.mock.calls.find(([, options]) => options?.method === 'DELETE');
+    expect(removal?.[0]).toMatch(/\/users\/22$/);
+    expect(new Headers(removal?.[1]?.headers).get('x-business-id')).toBe('10');
+    expect(row).not.toBeInTheDocument();
+  });
+
   it('shows the directory read-only for an administrator and hides denied data for a cashier', async () => {
     mockApi({
       initialMemberships: [
@@ -368,7 +416,7 @@ describe('application router', () => {
     const view = renderRoute('/administration');
     expect(await screen.findByRole('table')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Invitar usuario' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Editar acceso/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Acciones de/ })).not.toBeInTheDocument();
     view.unmount();
 
     const api = mockApi({ forbidDirectory: true });
@@ -376,6 +424,32 @@ describe('application router', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Tu rol no tiene permiso');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(api.mock.calls.some(([url]) => new URL(url).pathname.endsWith('/users'))).toBe(false);
+  });
+
+  it('explains the selected role and shows its actions in plain Spanish', async () => {
+    const { user } = renderRoute('/administration');
+    await screen.findByRole('table', { name: 'Usuarios del negocio' });
+    const guide = await screen.findByRole('region', { name: 'Roles y permisos' });
+    expect(within(guide).getByRole('button', { name: /^Propietario/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const manageTeam = 'Invitar personas, cambiar sus accesos y retirarlas del equipo';
+    expect(within(guide).getByText(manageTeam)).toBeVisible();
+
+    await user.click(within(guide).getByRole('button', { name: /^Administrador/ }));
+    expect(within(guide).getByText('Ver los integrantes y sus accesos')).toBeVisible();
+    expect(within(guide).getByText(/Solo el propietario puede invitar/)).toBeVisible();
+    expect(within(guide).queryByText(manageTeam)).not.toBeInTheDocument();
+
+    const cashier = within(guide).getByRole('button', { name: /^Cajero/ });
+    await user.click(cashier);
+    expect(cashier).toHaveAttribute('aria-pressed', 'true');
+    expect(within(guide).getByRole('heading', { name: 'Ventas y clientes' })).toBeVisible();
+    expect(within(guide).getByText('Registrar y completar ventas')).toBeVisible();
+    expect(within(guide).getByText('Consultar clientes')).toBeVisible();
+    expect(within(guide).queryByText('sales.create')).not.toBeInTheDocument();
+    expect(within(guide).queryByText('Ver los integrantes y sus accesos')).not.toBeInTheDocument();
   });
 
   it('returns a guest to the invitation after login and selects the newly joined business', async () => {

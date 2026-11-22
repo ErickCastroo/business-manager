@@ -292,6 +292,7 @@ Para prueba manual, consulta [la colección Bruno](../bruno/README.md).
 | `POST /api/v1/users/invitations`        | Requiere `X-Business-Id`, `users.manage` y ser propietario.                                   |
 | `POST /api/v1/users/invitations/accept` | Requiere iniciar sesión con el correo invitado. El código identifica el negocio.              |
 | `PATCH /api/v1/users/:id`               | Requiere `X-Business-Id`, `users.manage` y ser propietario. El ID corresponde a la membresía. |
+| `DELETE /api/v1/users/:id`              | Requiere `X-Business-Id`, `users.manage` y ser propietario. El ID corresponde a la membresía. |
 
 Para emitir la invitación, envía `email`, `roleId` y `branchIds`. Obtén los IDs con
 `GET /roles` y `GET /branches`. El correo invitado puede registrarse antes o después
@@ -323,6 +324,14 @@ La desactivación afecta únicamente a la membresía del negocio. El rol `OWNER`
 y la membresía propietaria están protegidos. El listado de membresías muestra
 las asignaciones explícitas a sucursales visibles para el solicitante. Para un
 propietario, `isOwner` indica acceso a todas las sucursales activas.
+
+El menú **Acceso** ofrece **Editar**, **Desactivar** (o **Activar** si la
+membresía está inactiva) y **Eliminar del equipo**. Desactivar conserva la
+membresía y sus asignaciones. Eliminar requiere confirmación en la web. La API
+responde `200` con `id` y `removed: true` después de revocar el acceso al negocio,
+quitar las asignaciones de sucursal y registrar la baja en auditoría.
+La cuenta de la persona se conserva. La membresía deja de aparecer en el listado
+y solo vuelve mediante una nueva invitación aceptada.
 
 ## Prueba de integración con SQL Server
 

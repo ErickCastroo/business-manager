@@ -102,6 +102,9 @@ confirmar el alta desde la web. Con un correo sin cuenta, el enlace abre el
 registro antes de la confirmación. Con una cuenta existente, solicita iniciar
 sesión si hace falta.
 Para `Members > Update membership` vuelve a iniciar sesión con el propietario.
+Para `Members > Remove membership`, usa el propietario y verifica que
+`targetMemberId` apunte a una membresía de prueba. La ruta retira a esa persona
+del equipo y requiere una nueva invitación para reincorporarla.
 Estas peticiones se ejecutan individualmente. Los comandos habituales de Bruno
 las excluyen para que cada ejecución tenga un objetivo de prueba definido.
 

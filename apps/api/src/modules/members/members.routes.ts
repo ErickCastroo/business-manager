@@ -4,6 +4,7 @@ import {
   updateMemberSchema,
 } from '@business-manager/contracts';
 import { Router } from 'express';
+import { z } from 'zod';
 
 import type { AuthConfig } from '../../config/auth.js';
 import { getPrismaClient } from '../../lib/prisma.js';
@@ -64,6 +65,13 @@ export function createMembersRouters(
     manage,
     validateBody(updateMemberSchema),
     controller.update,
+  );
+  users.delete(
+    '/:id',
+    rejectUnexpectedQuery,
+    manage,
+    validateBody(z.strictObject({}).optional()),
+    controller.remove,
   );
 
   roles.use(disableAuthCaching, requireAuth);

@@ -92,6 +92,28 @@ async function requireOwner(tx: Prisma.TransactionClient, context: BusinessConte
   return scope;
 }
 
+async function requireEditableMember(tx: Prisma.TransactionClient, businessId: bigint, id: bigint) {
+  const row = await tx.businessUser.findUnique({
+    where: { businessId_id: { businessId, id }, removedAt: null },
+    select: memberSelect,
+  });
+  if (row === null) {
+    throw new AppError({
+      code: 'MEMBER_NOT_FOUND',
+      message: 'La membresía no está disponible.',
+      statusCode: 404,
+    });
+  }
+  if (row.isOwner || row.role.code === 'OWNER') {
+    throw new AppError({
+      code: 'OWNER_MEMBERSHIP_PROTECTED',
+      message: 'La membresía del propietario está protegida.',
+      statusCode: 403,
+    });
+  }
+  return row;
+}
+
 async function assertAssignments(
   tx: Prisma.TransactionClient,
   businessId: bigint,
@@ -142,7 +164,7 @@ async function audit(
     businessUserId: bigint;
     entityId: bigint;
     entityType: 'MembershipInvitation' | 'BusinessUser';
-    action: 'ISSUE' | 'ACCEPT' | 'UPDATE';
+    action: 'ISSUE' | 'ACCEPT' | 'UPDATE' | 'REMOVE';
     after: object;
     before?: object;
   },
@@ -164,7 +186,7 @@ export class MembersService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async list(context: BusinessContext, { page, pageSize }: PageInput) {
-    const where = { businessId: context.businessId };
+    const where = { businessId: context.businessId, removedAt: null };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.businessUser.findMany({
         where,
@@ -255,7 +277,7 @@ export class MembersService {
       const roleId = BigInt(input.roleId);
       await assertAssignments(tx, businessId, roleId, input.branchIds.map(BigInt));
       const member = await tx.businessUser.findFirst({
-        where: { businessId, user: { email } },
+        where: { businessId, removedAt: null, user: { email } },
         select: { id: true },
       });
       if (member !== null) throw alreadyMember();
@@ -324,8 +346,9 @@ export class MembersService {
       const { businessId, roleId } = invitation;
       const ids = memberBranchIdsSchema.parse(JSON.parse(invitation.branchIds)).map(BigInt);
       await assertAssignments(tx, businessId, roleId, ids);
+      const where = { businessId_userId: { businessId, userId } };
       const member = await tx.businessUser.findUnique({
-        where: { businessId_userId: { businessId, userId } },
+        where: { ...where, removedAt: null },
         select: { id: true },
       });
       if (member !== null) throw alreadyMember();
@@ -342,20 +365,22 @@ export class MembersService {
         data: { acceptedAt: now },
       });
       if (claim.count !== 1) throw invitationUnavailable();
-      const created = await tx.businessUser.create({
-        data: { businessId, userId, roleId, isActive: true, isOwner: false },
+      const joined = await tx.businessUser.upsert({
+        where,
+        create: { businessId, userId, roleId, isActive: true, isOwner: false },
+        update: { roleId, isActive: true, removedAt: null },
         select: { id: true },
       });
-      await insertBranchGrants(tx, businessId, created.id, ids);
+      await insertBranchGrants(tx, businessId, joined.id, ids);
       const row = await tx.businessUser.findUniqueOrThrow({
-        where: { businessId_id: { businessId, id: created.id } },
+        where: { businessId_id: { businessId, id: joined.id } },
         select: memberSelect,
       });
       const result = toMember(row);
       await audit(tx, metadata, {
         businessId,
-        businessUserId: created.id,
-        entityId: created.id,
+        businessUserId: joined.id,
+        entityId: joined.id,
         entityType: 'BusinessUser',
         action: 'ACCEPT',
         after: snapshot(result),
@@ -368,21 +393,7 @@ export class MembersService {
     return this.#write(async (tx) => {
       const { businessId, businessUserId } = await requireOwner(tx, context);
       const where = { businessId_id: { businessId, id } };
-      const row = await tx.businessUser.findUnique({ where, select: memberSelect });
-      if (row === null) {
-        throw new AppError({
-          code: 'MEMBER_NOT_FOUND',
-          message: 'La membresía no está disponible.',
-          statusCode: 404,
-        });
-      }
-      if (row.isOwner || row.role.code === 'OWNER') {
-        throw new AppError({
-          code: 'OWNER_MEMBERSHIP_PROTECTED',
-          message: 'La membresía del propietario está protegida.',
-          statusCode: 403,
-        });
-      }
+      const row = await requireEditableMember(tx, businessId, id);
 
       const roleId = input.roleId === undefined ? row.role.id : BigInt(input.roleId);
       const ids = input.branchIds?.map(BigInt);
@@ -411,6 +422,30 @@ export class MembersService {
         after: snapshot(result),
       });
       return result;
+    });
+  }
+
+  remove(context: BusinessContext, id: bigint, metadata: AuditMetadata) {
+    return this.#write(async (tx) => {
+      const { businessId, businessUserId } = await requireOwner(tx, context);
+      const row = await requireEditableMember(tx, businessId, id);
+      const removedAt = new Date();
+      await tx.businessUser.update({
+        where: { businessId_id: { businessId, id } },
+        data: { isActive: false, removedAt },
+        select: { id: true },
+      });
+      await tx.userBranchAccess.deleteMany({ where: { businessId, businessUserId: id } });
+      await audit(tx, metadata, {
+        businessId,
+        businessUserId,
+        entityId: id,
+        entityType: 'BusinessUser',
+        action: 'REMOVE',
+        before: snapshot(toMember(row)),
+        after: { branchIds: [], isActive: false, removedAt: removedAt.toISOString() },
+      });
+      return { id: String(id), removed: true as const };
     });
   }
 

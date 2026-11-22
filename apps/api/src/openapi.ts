@@ -16,6 +16,7 @@ import {
   onboardingDataSchema,
   refreshDataSchema,
   registerRequestSchema,
+  removedMemberDataSchema,
   tenantIdSchema,
   updateBranchSchema,
   updateBusinessSchema,
@@ -242,6 +243,17 @@ const memberPaths = {
       body: updateMemberSchema,
       description:
         'Requiere ser propietario y tener users.manage. El ID es de la membresía. branchIds reemplaza las asignaciones al enviarse.',
+      notFound: 'La membresía no está disponible en el negocio seleccionado.',
+    }),
+    delete: tenantOperation({
+      tag: 'Users',
+      data: removedMemberDataSchema,
+      summary: 'Eliminar una membresía del equipo',
+      businessHeader: true,
+      permission: 'users.manage',
+      id: true,
+      description:
+        'Requiere ser propietario y tener users.manage. Revoca el acceso al negocio y a sus sucursales, preserva la cuenta y registra la baja en auditoría.',
       notFound: 'La membresía no está disponible en el negocio seleccionado.',
     }),
   },

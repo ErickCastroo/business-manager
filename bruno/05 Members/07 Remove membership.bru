@@ -1,0 +1,29 @@
+meta {
+  name: Remove membership
+  type: http
+  seq: 7
+  tags: [
+    members
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/users/{{targetMemberId}}
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+tests {
+  test("retira la membresía seleccionada del negocio", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.deep.equal({ id: bru.getVar("targetMemberId"), removed: true });
+  });
+}

@@ -1,7 +1,7 @@
 import type { BusinessMembership, MemberData } from '@business-manager/contracts';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
-import { ChevronLeft, ChevronRight, UserPlus, UsersRound } from 'lucide-react';
+import { ChevronLeft, ChevronRight, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router';
 
@@ -10,13 +10,22 @@ import { PermissionGuard } from '@/components/permission-guard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/features/auth/session-context';
-import { listMembers, listRoles } from '@/features/members/api/members';
+import {
+  listMembers,
+  listRoles,
+  removeMembership,
+  updateMembership,
+} from '@/features/members/api/members';
+import { MemberActions, RemoveMemberDialog } from '@/features/members/components/member-actions';
 import { MemberEditor } from '@/features/members/components/member-editor';
+import { RolesAndPermissions } from '@/features/members/components/roles-and-permissions';
 import type { ActiveTenant } from '@/features/tenancy/use-active-tenant';
 import { ApiError, apiErrorMessage } from '@/lib/api';
 
 const emptyMembers: MemberData[] = [];
 type Editor = { mode: 'invite' } | { mode: 'edit'; member: MemberData };
+type AccessChange =
+  { type: 'toggle'; memberId: string; isActive: boolean } | { type: 'remove'; memberId: string };
 
 export function MembersPage() {
   const tenant = useOutletContext<ActiveTenant>();
@@ -45,17 +54,19 @@ function MemberDirectory({
   const cache = useQueryClient();
   const { business, role } = membership;
   const [editor, setEditor] = useState<Editor>();
+  const [removal, setRemoval] = useState<MemberData>();
   const [notice, setNotice] = useState('');
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 25 });
 
   const prefix = ['tenant', userId, business.id] as const;
+  const membersKey = [...prefix, 'members'] as const;
   const roles = useQuery({
     queryKey: [...prefix, 'roles'],
     queryFn: ({ signal }) => listRoles(client, business.id, signal),
     retry: false,
   });
   const members = useQuery({
-    queryKey: [...prefix, 'members', pagination.pageIndex, pagination.pageSize],
+    queryKey: [...membersKey, pagination.pageIndex, pagination.pageSize],
     queryFn: ({ signal }) =>
       listMembers(client, business.id, pagination.pageIndex + 1, pagination.pageSize, signal),
     enabled: roles.isSuccess,
@@ -69,6 +80,34 @@ function MemberDirectory({
       (item) => item.id === role.id && item.permissionCodes.includes('users.manage'),
     );
   const editorReady = canManage && !tenant.branchesLoading && !tenant.branchError;
+  const {
+    mutate: changeAccess,
+    reset: resetAccessChange,
+    isPending: changingAccess,
+    error: accessError,
+  } = useMutation({
+    mutationFn: async (action: AccessChange) => {
+      if (action.type === 'remove') {
+        await removeMembership(client, business.id, action.memberId);
+      } else {
+        await updateMembership(client, business.id, action.memberId, {
+          isActive: action.isActive,
+        });
+      }
+    },
+    onSuccess: async (_result, action) => {
+      if (action.type === 'remove' && members.data?.data.length === 1) {
+        setPagination((page) => ({ ...page, pageIndex: Math.max(0, page.pageIndex - 1) }));
+      }
+      await cache.invalidateQueries({ queryKey: membersKey });
+      if (action.type === 'remove') {
+        setRemoval(undefined);
+        setNotice('Usuario eliminado del equipo.');
+      } else {
+        setNotice(action.isActive ? 'Acceso reactivado.' : 'Acceso desactivado.');
+      }
+    },
+  });
   const columns = useMemo<ColumnDef<MemberData>[]>(
     () => [
       {
@@ -116,29 +155,41 @@ function MemberDirectory({
       ...(canManage
         ? [
             {
-              id: 'edit',
+              id: 'actions',
               header: 'Acceso',
               cell: ({ row: { original } }: { row: { original: MemberData } }) => (
                 <PermissionGuard allowed={!original.isOwner && original.role.code !== 'OWNER'}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-label={`Editar acceso de ${original.email}`}
-                    disabled={!editorReady}
-                    onClick={() => {
+                  <MemberActions
+                    email={original.email}
+                    isActive={original.isActive}
+                    canEdit={editorReady}
+                    disabled={changingAccess}
+                    onEdit={() => {
                       setNotice('');
+                      resetAccessChange();
                       setEditor({ mode: 'edit', member: original });
                     }}
-                  >
-                    Editar
-                  </Button>
+                    onToggle={() => {
+                      setNotice('');
+                      changeAccess({
+                        type: 'toggle',
+                        memberId: original.id,
+                        isActive: !original.isActive,
+                      });
+                    }}
+                    onRemove={() => {
+                      setNotice('');
+                      resetAccessChange();
+                      setRemoval(original);
+                    }}
+                  />
                 </PermissionGuard>
               ),
             },
           ]
         : []),
     ],
-    [tenant.branches, canManage, editorReady],
+    [tenant.branches, canManage, editorReady, changingAccess, changeAccess, resetAccessChange],
   );
   // The table instance is consumed directly here because its pagination methods read mutable state.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -168,6 +219,7 @@ function MemberDirectory({
               disabled={!editorReady}
               onClick={() => {
                 setNotice('');
+                resetAccessChange();
                 setEditor({ mode: 'invite' });
               }}
             >
@@ -182,6 +234,14 @@ function MemberDirectory({
           className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
         >
           {notice}
+        </p>
+      )}
+      {accessError && !removal && (
+        <p
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          {apiErrorMessage(accessError)}
         </p>
       )}
       {canManage && tenant.branchError && (
@@ -285,33 +345,7 @@ function MemberDirectory({
           </div>
         </section>
       )}
-      {roles.isSuccess && (
-        <details className="rounded-xl border bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-900">
-            <UsersRound aria-hidden="true" className="mr-2 inline size-4" />
-            Roles y permisos
-          </summary>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {roles.data.data.map((item) => (
-              <details key={item.id} className="rounded-lg border border-slate-200 p-3 text-sm">
-                <summary className="cursor-pointer font-medium">
-                  {item.name}{' '}
-                  <span className="ml-1 text-xs font-normal text-muted-foreground">
-                    · {item.permissionCodes.length} permisos
-                  </span>
-                </summary>
-                <ul className="mt-2 space-y-1 break-all text-xs text-slate-600">
-                  {item.permissionCodes.map((code) => (
-                    <li key={code}>
-                      <code>{code}</code>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ))}
-          </div>
-        </details>
-      )}
+      {roles.isSuccess && <RolesAndPermissions roles={roles.data.data} currentRoleId={role.id} />}
       {editor && editorReady && roles.isSuccess && (
         <MemberEditor
           businessId={business.id}
@@ -322,8 +356,21 @@ function MemberDirectory({
           onSaved={() => {
             setEditor(undefined);
             setNotice('Acceso actualizado.');
-            void cache.invalidateQueries({ queryKey: [...prefix, 'members'] });
+            void cache.invalidateQueries({ queryKey: membersKey });
           }}
+        />
+      )}
+      {removal && canManage && (
+        <RemoveMemberDialog
+          email={removal.email}
+          businessName={business.name}
+          pending={changingAccess}
+          error={accessError ? apiErrorMessage(accessError) : undefined}
+          onCancel={() => {
+            resetAccessChange();
+            setRemoval(undefined);
+          }}
+          onConfirm={() => changeAccess({ type: 'remove', memberId: removal.id })}
         />
       )}
     </div>

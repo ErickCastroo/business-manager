@@ -37,6 +37,8 @@ it('requires authentication and documents membership operations', async () => {
   expect(spec.body.paths['/api/v1/users/{id}'].patch.parameters).toEqual(
     expect.arrayContaining([expect.objectContaining({ name: 'X-Business-Id', required: true })]),
   );
+  expect(spec.body.paths['/api/v1/users/{id}'].delete.responses).toHaveProperty('200');
+  expect((await request(app).delete('/api/v1/users/1')).status).toBe(401);
 });
 
 describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en SQL Server', () => {
@@ -86,7 +88,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en 
       .post('/api/v1/businesses')
       .set(auth)
       .send({
-        name: `Tarea 008 ${runId}`,
+        name: `Tarea 008 & Asociados ${runId}`,
         baseCurrencyCode: 'MXN',
         timezone: 'America/Mazatlan',
         mainBranch: { name: 'Centro', code: 'CENTRO' },
@@ -154,7 +156,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en 
     };
     const sendInvitation = (target = app) =>
       request(target).post('/api/v1/users/invitations/email').set(scope).send(invitationPayload);
-    const captureInvitationCode = async (linkPattern: RegExp) => {
+    const captureInvitationCode = async (linkPattern: RegExp, action: string) => {
       const smtp = await startLocalSmtp();
       try {
         const mailer = createInvitationMailer({
@@ -171,9 +173,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en 
         expect(Date.parse(issued.body.data.expiresAt)).toBeGreaterThan(Date.now());
         expect(smtp.recipients).toEqual([`RCPT TO:<${emails.invited}>`]);
         expect(smtp.messages).toHaveLength(1);
-        const message = smtp.messages[0]?.replace(/=\r\n/g, '').replaceAll('=3D', '=') ?? '';
-        const code = linkPattern.exec(message)?.[1];
-        if (!code) throw new Error('SMTP did not receive the expected invitation link.');
+        const quotedPrintable = smtp.messages[0]?.replace(/=\r\n/g, '') ?? '';
+        const decoded = quotedPrintable.replace(/=([A-F0-9]{2})/g, (_, byte: string) =>
+          String.fromCharCode(Number.parseInt(byte, 16)),
+        );
+        const message = Buffer.from(decoded, 'latin1').toString('utf8');
+        const [plain, html] = message.split('Content-Type: text/html;');
+        const [href, code] = linkPattern.exec(plain ?? '') ?? [];
+        if (!code || !href) throw new Error('SMTP did not receive the expected invitation link.');
+        expect(plain).toContain('Content-Type: text/plain;');
+        expect(plain).toContain(`${action}: ${href}`);
+        expect(html).toContain(`href="${href}"`);
+        expect(html).toContain(`>${action}</a>`);
+        expect(html).toContain('Tarea 008 &amp; Asociados');
+        expect(html).toContain('El enlace vence en 48 horas y se puede usar una sola vez.');
         return code;
       } finally {
         await smtp.close();
@@ -188,6 +201,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en 
 
     const registrationCode = await captureInvitationCode(
       /http:\/\/localhost:5173\/registro\?continuar=invitacion#codigo=([A-Za-z0-9_-]{43})/,
+      'Crear cuenta y continuar',
     );
     const invited = await createAccount(emails.invited);
     const accept = (invitationCode: string, auth = invited) =>
@@ -221,6 +235,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en 
 
     const invitationCode = await captureInvitationCode(
       /http:\/\/localhost:5173\/invitacion#codigo=([A-Za-z0-9_-]{43})/,
+      'Aceptar invitación',
     );
     const stored = await prisma.membershipInvitation.findUniqueOrThrow({ where: inviteKey });
     expect(stored.tokenHash).toBe(createHash('sha256').update(invitationCode).digest('hex'));
@@ -290,18 +305,73 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION === 'true')('membresías en 
           .send({ branchIds: [business.branchId] })
       ).body.error.code,
     ).toBe('OWNER_REQUIRED');
+    expect((await request(app).delete(memberUrl).set(invitedScope)).body.error.code).toBe(
+      'OWNER_REQUIRED',
+    );
+    expect((await request(app).delete(memberUrl).set(otherScope)).status).toBe(404);
+    expect(
+      (await request(app).delete(`/api/v1/users/${business.ownerId}`).set(scope)).body.error.code,
+    ).toBe('OWNER_MEMBERSHIP_PROTECTED');
+    expect((await request(app).delete(`${memberUrl}?businessId=9`).set(scope)).status).toBe(400);
+    expect((await request(app).delete(memberUrl).set(scope).send({ businessId: '9' })).status).toBe(
+      400,
+    );
 
     expect((await request(app).patch(memberUrl).set(scope).send({ isActive: false })).status).toBe(
       200,
     );
     expect((await request(app).get('/api/v1/branches').set(invitedScope)).status).toBe(404);
+    const inactive = await request(app).get('/api/v1/users').set(scope);
+    expect(inactive.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: accepted.body.data.id,
+          isActive: false,
+          branchIds: [northId],
+        }),
+      ]),
+    );
+    expect((await invite()).status).toBe(409);
+
+    const removed = await request(app).delete(memberUrl).set(scope);
+    expect(removed.status).toBe(200);
+    expect(removed.body.data).toEqual({ id: accepted.body.data.id, removed: true });
+    expect(removed.body.meta.requestId).toEqual(expect.any(String));
+    const afterRemoval = await request(app).get('/api/v1/users').set(scope);
+    expect(afterRemoval.body.meta.total).toBe(1);
+    expect(afterRemoval.body.data[0].id).toBe(business.ownerId);
+    expect((await request(app).get('/api/v1/branches').set(invitedScope)).status).toBe(404);
+    expect((await request(app).patch(memberUrl).set(scope).send({ isActive: true })).status).toBe(
+      404,
+    );
+    expect((await request(app).delete(memberUrl).set(scope)).status).toBe(404);
+    expect((await accept(invitationCode)).status).toBe(404);
+    const profile = await request(app).get('/api/v1/auth/me').set(invited);
+    expect(profile.body.data.user.email).toBe(emails.invited);
+    expect(profile.body.data.memberships).toEqual([]);
+
+    const reinvited = await invite();
+    expect(reinvited.status).toBe(201);
+    const rejoined = await accept(reinvited.body.data.invitationCode);
+    expect(rejoined.status).toBe(201);
+    expect(rejoined.body.data).toMatchObject({
+      id: accepted.body.data.id,
+      isActive: true,
+      role: { code: 'CASHIER' },
+      branchIds: [business.branchId],
+    });
     const log = await prisma.auditLog.findMany({
       where: {
         businessId: BigInt(business.id),
         entityType: { in: ['BusinessUser', 'MembershipInvitation'] },
       },
     });
-    expect(log).toHaveLength(7);
+    expect(log).toHaveLength(10);
+    expect(log).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'REMOVE', entityId: accepted.body.data.id }),
+      ]),
+    );
     expect(log.some(({ afterJson }) => afterJson?.includes(invitationCode))).toBe(false);
   }, 20_000);
 });

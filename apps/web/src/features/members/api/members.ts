@@ -3,6 +3,7 @@ import {
   invitationDataSchema,
   memberDataSchema,
   memberRoleSchema,
+  removedMemberDataSchema,
   type AcceptInvitationInput,
   type InviteMemberInput,
   type UpdateMemberInput,
@@ -85,5 +86,12 @@ export function acceptInvitation(client: SessionClient, input: AcceptInvitationI
   return client.request('/users/invitations/accept', envelope(memberDataSchema), {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export function removeMembership(client: SessionClient, businessId: string, memberId: string) {
+  return client.request(`/users/${memberId}`, envelope(removedMemberDataSchema), {
+    method: 'DELETE',
+    headers: { 'X-Business-Id': businessId },
   });
 }

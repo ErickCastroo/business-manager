@@ -38,6 +38,7 @@ export function activeMembership(userId: bigint): Prisma.BusinessUserWhereInput 
   return {
     userId,
     isActive: true,
+    removedAt: null,
     user: { status: USER_STATUS.ACTIVE },
     business: { status: BUSINESS_ACTIVE },
     role: { isActive: true },

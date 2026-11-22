@@ -134,6 +134,7 @@ model BusinessUser {
   isOwner            Boolean            @map("IsOwner") @db.Bit
   isActive           Boolean            @map("IsActive") @db.Bit
   joinedAt           DateTime           @default(now()) @map("JoinedAt") @db.DateTime2
+  removedAt          DateTime?          @map("RemovedAt") @db.DateTime2
   business           Business           @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   user               User               @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   role               Role               @relation(fields: [businessId, roleId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
