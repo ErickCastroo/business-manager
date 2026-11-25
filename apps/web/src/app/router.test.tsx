@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
@@ -65,6 +65,8 @@ function mockApi({
   initialMemberships = [membership(firstBusiness, ['11', '12'])],
   forbidDirectory = false,
   emailAvailable = true,
+  additionalMembers = 0,
+  directoryUnavailable = (): boolean => false,
 } = {}) {
   let loggedIn = signedIn;
   let memberships = initialMemberships;
@@ -73,7 +75,7 @@ function mockApi({
   let colleagueRemoved = false;
   const ok = (data: unknown, status = 200) => Response.json({ data }, { status });
   const fetchMock = vi.fn(async (input: string, options?: RequestInit) => {
-    const { pathname } = new URL(input);
+    const { pathname, searchParams } = new URL(input);
     const headers = new Headers(options?.headers);
     switch (pathname) {
       case '/api/v1/auth/refresh':
@@ -122,6 +124,18 @@ function mockApi({
           },
         ]);
       case '/api/v1/users': {
+        if (directoryUnavailable()) {
+          return Response.json(
+            {
+              error: {
+                code: 'INTERNAL_SERVER_ERROR',
+                message: 'Detalle interno de prueba',
+                requestId: 'users-test-503',
+              },
+            },
+            { status: 503 },
+          );
+        }
         const data = [
           {
             ...member,
@@ -132,10 +146,23 @@ function mockApi({
             role: ownerRole,
           },
           ...(colleagueRemoved ? [] : [colleague]),
+          ...Array.from({ length: additionalMembers }, (_, index) => ({
+            ...member,
+            id: String(30 + index),
+            email: `cuenta-${index + 1}@example.test`,
+          })),
         ].filter((row) => row.businessId === headers.get('x-business-id'));
+        const page = Number(searchParams.get('page') ?? 1);
+        const pageSize = Number(searchParams.get('pageSize') ?? 25);
+        const offset = (page - 1) * pageSize;
         return Response.json({
-          data,
-          meta: { page: 1, pageSize: 25, total: data.length, totalPages: 1 },
+          data: data.slice(offset, offset + pageSize),
+          meta: {
+            page,
+            pageSize,
+            total: data.length,
+            totalPages: Math.ceil(data.length / pageSize),
+          },
         });
       }
       case '/api/v1/users/invitations':
@@ -188,8 +215,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderRoute(path: string) {
-  const router = createMemoryRouter(appRoutes, {
+function renderRoute(path: string, routes: RouteObject[] = appRoutes) {
+  const router = createMemoryRouter(routes, {
     initialEntries: [path],
   });
   const user = userEvent.setup();
@@ -251,6 +278,32 @@ describe('application router', () => {
     expect(screen.getByText('Error 404')).toBeInTheDocument();
   });
 
+  it('isolates a route failure and keeps the business navigation available', async () => {
+    function withFailingSales(routes: RouteObject[]): RouteObject[] {
+      return routes.map((route) => {
+        if (route.path === 'sales') {
+          return {
+            ...route,
+            loader: () => {
+              throw new Error('Detalle interno de prueba');
+            },
+          };
+        }
+        return route.children ? { ...route, children: withFailingSales(route.children) } : route;
+      });
+    }
+    const { user } = renderRoute('/dashboard', withFailingSales(appRoutes));
+    await user.click(await screen.findByRole('link', { name: 'Ventas' }));
+    expect(
+      await screen.findByRole('heading', { name: 'No pudimos abrir esta pantalla' }),
+    ).toBeVisible();
+    expect(screen.getByRole('navigation', { name: 'Navegación principal' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Recargar pantalla' })).toBeEnabled();
+    expect(screen.queryByText('Detalle interno de prueba')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ir al panel' }));
+    expect(await screen.findByRole('heading', { name: 'Panel de control' })).toBeVisible();
+  });
+
   it('redirects a guest and opens the dashboard after login', async () => {
     const api = mockApi({ signedIn: false });
     const { router, user } = renderRoute('/dashboard');
@@ -276,6 +329,13 @@ describe('application router', () => {
     await user.type(screen.getByLabelText('Contraseña'), 'TestPassword7');
     await user.click(screen.getByRole('button', { name: 'Crear cuenta' }));
     expect(await screen.findByRole('heading', { name: 'Configura tu negocio' })).toBeVisible();
+    const currency = screen.getByRole('combobox', { name: 'Moneda base' });
+    expect(currency).toHaveTextContent('MXN');
+    currency.focus();
+    await user.keyboard('{ArrowDown}');
+    await screen.findByRole('option', { name: /Dólar estadounidense/ });
+    await user.keyboard('{End}{Enter}');
+    expect(currency).toHaveTextContent('USD');
     await user.type(screen.getByLabelText('Nombre del negocio'), 'Negocio nuevo');
     await user.click(screen.getByRole('button', { name: 'Crear negocio' }));
     expect(
@@ -284,6 +344,8 @@ describe('application router', () => {
     expect(
       await screen.findByRole('button', { name: 'Sucursal activa: Sucursal principal' }),
     ).toBeVisible();
+    const created = api.mock.calls.find(([url]) => url.endsWith('/businesses'))?.[1];
+    expect(JSON.parse(String(created?.body))).toMatchObject({ baseCurrencyCode: 'USD' });
   });
 
   it('scopes branches to the active business and returns to login after logout', async () => {
@@ -326,7 +388,11 @@ describe('application router', () => {
       within(dialog).getByLabelText('Correo de la persona invitada'),
       'nuevo@example.test',
     );
-    await user.selectOptions(within(dialog).getByLabelText('Rol'), '7');
+    const role = within(dialog).getByRole('combobox', { name: 'Rol' });
+    await user.click(within(dialog).getByRole('button', { name: 'Generar enlace' }));
+    expect(role).toHaveAccessibleDescription('Selecciona un rol.');
+    await user.click(role);
+    await user.click(await screen.findByRole('option', { name: 'Cajero' }));
     await user.click(within(dialog).getByRole('checkbox', { name: /Norte/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Generar enlace' }));
     dialog = await screen.findByRole('dialog', { name: 'Invitación creada' });
@@ -350,7 +416,8 @@ describe('application router', () => {
     await user.click(screen.getByRole('button', { name: 'Acciones de caja@example.test' }));
     await user.click(screen.getByRole('menuitem', { name: 'Editar' }));
     dialog = await screen.findByRole('dialog', { name: 'Editar acceso' });
-    await user.selectOptions(within(dialog).getByLabelText('Rol'), '6');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Rol' }));
+    await user.click(await screen.findByRole('option', { name: 'Administrador' }));
     await user.click(within(dialog).getByRole('checkbox', { name: /Centro/ }));
     await user.click(within(dialog).getByRole('checkbox', { name: /Norte/ }));
     await user.click(within(dialog).getByRole('checkbox', { name: 'Acceso activo al negocio' }));
@@ -452,6 +519,39 @@ describe('application router', () => {
     expect(within(guide).queryByText('Ver los integrantes y sus accesos')).not.toBeInTheDocument();
   });
 
+  it('changes directory pages on the server and resets to the first page when resizing', async () => {
+    const api = mockApi({ additionalMembers: 26 });
+    const { user } = renderRoute('/administration');
+    await screen.findByRole('table', { name: 'Usuarios del negocio' });
+    expect(screen.getByText('1–25 de 28')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Página anterior' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    expect(await screen.findByText('26–28 de 28')).toBeVisible();
+    expect(screen.getByText('Página 2 de 2')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Página siguiente' })).toBeDisabled();
+
+    await user.click(screen.getByRole('combobox', { name: 'Filas por página' }));
+    await user.click(await screen.findByRole('option', { name: '10' }));
+    expect(await screen.findByText('1–10 de 28')).toBeVisible();
+    expect(screen.getByText('Página 1 de 3')).toBeVisible();
+    const resized = api.mock.calls.find(([url]) => url.endsWith('/users?page=1&pageSize=10'));
+    expect(new Headers(resized?.[1]?.headers).get('x-business-id')).toBe('10');
+  });
+
+  it('shows a request reference and recovers from a directory server error', async () => {
+    let unavailable = true;
+    mockApi({ directoryUnavailable: () => unavailable });
+    const { user } = renderRoute('/administration');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('El servidor no pudo completar la solicitud.');
+    expect(alert).toHaveTextContent('Referencia users-test-503');
+    expect(alert).not.toHaveTextContent('Detalle interno de prueba');
+    unavailable = false;
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('table', { name: 'Usuarios del negocio' })).toBeVisible();
+  });
+
   it('returns a guest to the invitation after login and selects the newly joined business', async () => {
     const api = mockApi({ signedIn: false, initialMemberships: [] });
     const { user, router } = renderRoute('/invitacion');
@@ -485,7 +585,8 @@ describe('application router', () => {
       within(dialog).getByLabelText('Correo de la persona invitada'),
       'nuevo@example.test',
     );
-    await first.user.selectOptions(within(dialog).getByLabelText('Rol'), '7');
+    await first.user.click(within(dialog).getByRole('combobox', { name: 'Rol' }));
+    await first.user.click(await screen.findByRole('option', { name: 'Cajero' }));
     await first.user.click(within(dialog).getByRole('button', { name: 'Enviar invitación' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'El correo aún no está configurado. Puedes generar un enlace para compartirlo.',
@@ -508,7 +609,8 @@ describe('application router', () => {
       within(dialog).getByLabelText('Correo de la persona invitada'),
       'nuevo@example.test',
     );
-    await second.user.selectOptions(within(dialog).getByLabelText('Rol'), '7');
+    await second.user.click(within(dialog).getByRole('combobox', { name: 'Rol' }));
+    await second.user.click(await screen.findByRole('option', { name: 'Cajero' }));
     await second.user.click(within(dialog).getByRole('button', { name: 'Enviar invitación' }));
     expect(await screen.findByRole('dialog', { name: 'Invitación enviada' })).toBeVisible();
     expect(screen.queryByLabelText('Enlace de invitación')).not.toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { Suspense, type ReactElement } from 'react';
 import { Navigate, type RouteObject } from 'react-router';
 
+import { RouteErrorScreen } from '@/app/error-screen';
 import { allNavigationItems } from '@/app/navigation';
 import {
   AcceptInvitationPage,
@@ -47,7 +48,30 @@ const moduleRoutes: RouteObject[] = allNavigationItems
     } satisfies RouteHandle,
   }));
 
-export const appRoutes: RouteObject[] = [
+const workspace: RouteObject = {
+  errorElement: <RouteErrorScreen />,
+  children: [
+    { index: true, element: <Navigate replace to="/dashboard" /> },
+    {
+      path: 'dashboard',
+      element: withRouteFallback(<DashboardPage />),
+      handle: { breadcrumb: 'Dashboard' } satisfies RouteHandle,
+    },
+    {
+      path: 'administration',
+      element: withRouteFallback(<MembersPage />),
+      handle: { breadcrumb: 'Administración' } satisfies RouteHandle,
+    },
+    ...moduleRoutes,
+    {
+      path: '*',
+      element: withRouteFallback(<NotFoundPage />),
+      handle: { breadcrumb: 'Página no encontrada' } satisfies RouteHandle,
+    },
+  ],
+};
+
+const routes: RouteObject[] = [
   {
     path: '/login',
     element: <SessionGate access="guest">{withRouteFallback(<LoginPage />)}</SessionGate>,
@@ -73,31 +97,10 @@ export const appRoutes: RouteObject[] = [
         <AppShell />
       </SessionGate>
     ),
-    children: [
-      {
-        index: true,
-        element: <Navigate replace to="/dashboard" />,
-      },
-      {
-        path: 'dashboard',
-        element: withRouteFallback(<DashboardPage />),
-        handle: {
-          breadcrumb: 'Dashboard',
-        } satisfies RouteHandle,
-      },
-      {
-        path: 'administration',
-        element: withRouteFallback(<MembersPage />),
-        handle: { breadcrumb: 'Administración' } satisfies RouteHandle,
-      },
-      ...moduleRoutes,
-      {
-        path: '*',
-        element: withRouteFallback(<NotFoundPage />),
-        handle: {
-          breadcrumb: 'Página no encontrada',
-        } satisfies RouteHandle,
-      },
-    ],
+    children: [workspace],
   },
+];
+
+export const appRoutes: RouteObject[] = [
+  { errorElement: <RouteErrorScreen fullscreen />, children: routes },
 ];

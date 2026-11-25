@@ -186,6 +186,25 @@ Mientras el correo no esté configurado, **Generar enlace** permite copiarlo y
 compartirlo en privado. Este enlace usa la dirección de la web abierta en el
 navegador. Si la dirección es `localhost`, úsalo para probar en ese mismo equipo.
 
+El directorio usa `DataTable`, el componente reutilizable de tablas del ERP.
+Puedes elegir **10, 25, 50 o 100 filas por página**. Cada página se consulta
+en el servidor para el negocio activo y el listado muestra su rango y total.
+
+Los componentes `Money` y `CurrencyInput` están en `apps/web/src/components/ui`.
+Usa importes como cadenas decimales, por ejemplo `"1234.50"`. Ambos muestran
+el código de moneda. `Money` muestra dos decimales y `CurrencyInput` permite
+capturar hasta dos por defecto. Para precios unitarios o costos con mayor
+precisión, usa `fractionDigits={4}`. `CurrencyInput` entrega
+el valor sin separadores de miles ni código de moneda a `onValueChange` y
+admite montos negativos con `allowNegative`. Los formularios validan el
+importe según su operación. En los indicadores, `Money` presenta un guion
+cuando el importe todavía no está disponible.
+
+Si una pantalla falla al cargar, ofrece recargarla o volver al panel. Los
+errores de sesión y del directorio permiten reintentar su consulta. Cuando la
+API devuelve un `requestId`, estos avisos muestran una referencia que se puede
+usar para localizar la solicitud en los logs de la API.
+
 Para habilitar el envío, completa en el `.env` de la raíz `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER` y `SMTP_PASSWORD` según tu remitente.
 Usa `INVITATION_WEB_URL` con la dirección HTTPS de la web que pueda abrir el

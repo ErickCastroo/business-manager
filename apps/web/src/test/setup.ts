@@ -34,3 +34,9 @@ Object.defineProperty(window, 'matchMedia', {
   }),
   writable: true,
 });
+
+// Radix Select uses browser layout and pointer APIs that jsdom does not implement.
+Object.defineProperties(Element.prototype, {
+  scrollIntoView: { configurable: true, value: () => undefined },
+  hasPointerCapture: { configurable: true, value: () => false },
+});

@@ -53,6 +53,9 @@ const setupSteps = [
 export function DashboardPage() {
   const [period, setPeriod] = useState<(typeof periodOptions)[number]>('Este mes');
   const { membership } = useOutletContext<Pick<ActiveTenant, 'membership'>>();
+  const pendingAmount = membership
+    ? { amount: null, currency: membership.business.baseCurrencyCode }
+    : undefined;
 
   return (
     <div className="space-y-5">
@@ -97,18 +100,21 @@ export function DashboardPage() {
           description="Aparecerá cuando existan operaciones registradas."
           icon={CircleDollarSign}
           label="Ventas de hoy"
+          money={pendingAmount}
           tone="blue"
         />
         <MetricCard
           description="Los cobros se resumirán por periodo y sucursal."
           icon={HandCoins}
           label="Cobrado del mes"
+          money={pendingAmount}
           tone="emerald"
         />
         <MetricCard
           description="Aquí se mostrará el saldo abierto de clientes."
           icon={ReceiptText}
           label="Cuentas por cobrar"
+          money={pendingAmount}
           tone="violet"
         />
         <MetricCard

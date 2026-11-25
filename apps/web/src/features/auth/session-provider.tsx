@@ -50,6 +50,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         client,
         profile: profile.data,
         error: profile.error,
+        retrying: profile.isFetching,
         retry: () => {
           void profile.refetch();
         },

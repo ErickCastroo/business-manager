@@ -10,6 +10,7 @@ type SessionContextValue = {
   profile: MeData | null | undefined;
   error: Error | null;
   retry: () => void;
+  retrying: boolean;
   signIn: (input: LoginRequest) => Promise<void>;
   registerAccount: (input: RegisterRequest) => Promise<void>;
   signOut: () => Promise<void>;

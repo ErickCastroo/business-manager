@@ -11,7 +11,8 @@ import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { Button } from '@/components/ui/button';
-import { FormField, SelectField } from '@/components/ui/form-field';
+import { FormField } from '@/components/ui/form-field';
+import { SelectField, type SelectOption } from '@/components/ui/select-field';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { FormAlert } from '@/features/auth/components/account-layout';
 import { useSession } from '@/features/auth/session-context';
@@ -50,6 +51,14 @@ export function MemberEditor({
   const { client } = useSession();
   const [invitation, setInvitation] = useState<IssuedInvitation>();
   const [copyMessage, setCopyMessage] = useState('');
+  const roleOptions: SelectOption[] = roles.map(({ id, name }) => ({ value: id, label: name }));
+  if (member && !roles.some(({ id }) => id === member.role.id)) {
+    roleOptions.unshift({
+      value: member.role.id,
+      label: `${member.role.name} (inactivo)`,
+      disabled: true,
+    });
+  }
   const {
     control,
     handleSubmit,
@@ -221,23 +230,22 @@ export function MemberEditor({
                   {...register('email', { setValueAs: (value: string) => value.trim() })}
                 />
               )}
-              <SelectField
-                label="Rol"
-                error={errors.roleId ? 'Selecciona un rol.' : undefined}
-                {...register('roleId')}
-              >
-                <option value="">Selecciona un rol</option>
-                {member && !roles.some(({ id }) => id === member.role.id) && (
-                  <option disabled value={member.role.id}>
-                    {member.role.name} (inactivo)
-                  </option>
+              <Controller
+                name="roleId"
+                control={control}
+                render={({ field: { onChange, ...field }, fieldState }) => (
+                  <SelectField
+                    {...field}
+                    label="Rol"
+                    placeholder="Selecciona un rol"
+                    options={roleOptions}
+                    error={fieldState.error ? 'Selecciona un rol.' : undefined}
+                    disabled={isSubmitting}
+                    required
+                    onValueChange={onChange}
+                  />
                 )}
-                {roles.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </SelectField>
+              />
               <fieldset className="space-y-2 rounded-md border border-slate-200 p-3">
                 <legend className="px-1 text-sm font-medium">Sucursales permitidas</legend>
                 <Controller

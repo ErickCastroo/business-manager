@@ -1,6 +1,7 @@
 {
   "extends": "../../packages/tsconfig/react.json",
   "compilerOptions": {
+    "lib": ["ES2022", "ES2023.Intl", "DOM", "DOM.Iterable"],
     "noEmit": true,
     "paths": {
       "@/*": ["./src/*"]

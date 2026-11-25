@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
 
-import { Button } from '@/components/ui/button';
-import { AccountLayout, FormAlert } from '@/features/auth/components/account-layout';
+import { ErrorState } from '@/components/ui/error-state';
+import { AccountLayout } from '@/features/auth/components/account-layout';
 import { useSession } from '@/features/auth/session-context';
 import { invitationContinuation, invitationDestination } from '@/features/members/invitation-link';
-import { apiErrorMessage } from '@/lib/api';
+import { apiErrorMessage, apiErrorRequestId } from '@/lib/api';
 
 export function SessionGate({
   access,
@@ -14,7 +14,7 @@ export function SessionGate({
   access: 'guest' | 'account' | 'business';
   children?: ReactElement;
 }) {
-  const { error, profile, retry } = useSession();
+  const { error, profile, retry, retrying } = useSession();
   const { pathname, search, hash } = useLocation();
   if (error) {
     return (
@@ -22,9 +22,13 @@ export function SessionGate({
         title="Sesión no disponible"
         description="Vuelve a consultar el estado de tu sesión."
       >
-        <div className="mt-5 space-y-4">
-          <FormAlert message={apiErrorMessage(error)} />
-          <Button onClick={retry}>Reintentar</Button>
+        <div className="mt-5">
+          <ErrorState
+            message={apiErrorMessage(error)}
+            requestId={apiErrorRequestId(error)}
+            onRetry={retry}
+            retrying={retrying}
+          />
         </div>
       </AccountLayout>
     );

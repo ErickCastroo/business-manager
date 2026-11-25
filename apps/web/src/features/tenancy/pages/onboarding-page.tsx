@@ -1,16 +1,22 @@
 import { createBusinessSchema, type CreateBusinessInput } from '@business-manager/contracts';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
 
 import { Button } from '@/components/ui/button';
-import { FormField, SelectField } from '@/components/ui/form-field';
+import { FormField } from '@/components/ui/form-field';
+import { SelectField, type SelectOption } from '@/components/ui/select-field';
 import { AccountLayout, FormAlert } from '@/features/auth/components/account-layout';
 import { profileKey, useSession } from '@/features/auth/session-context';
 import { useSignOut } from '@/features/auth/use-sign-out';
 import { createBusiness } from '@/features/tenancy/api/tenancy';
 import { apiErrorMessage } from '@/lib/api';
+
+const currencyOptions = [
+  { value: 'MXN', badge: 'MXN', label: 'Peso mexicano' },
+  { value: 'USD', badge: 'USD', label: 'Dólar estadounidense' },
+] as const satisfies readonly SelectOption<CreateBusinessInput['baseCurrencyCode']>[];
 
 export function OnboardingPage() {
   const { client, profile } = useSession();
@@ -21,6 +27,7 @@ export function OnboardingPage() {
     mutationFn: (input: CreateBusinessInput) => createBusiness(client, input),
   });
   const {
+    control,
     handleSubmit,
     register,
     setError,
@@ -58,15 +65,22 @@ export function OnboardingPage() {
             error={errors.name?.message}
             {...register('name')}
           />
-          <div className="grid gap-4 sm:grid-cols-[0.8fr_1.2fr]">
-            <SelectField
-              label="Moneda base"
-              error={errors.baseCurrencyCode?.message}
-              {...register('baseCurrencyCode')}
-            >
-              <option value="MXN">MXN · Peso mexicano</option>
-              <option value="USD">USD · Dólar estadounidense</option>
-            </SelectField>
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            <Controller
+              name="baseCurrencyCode"
+              control={control}
+              render={({ field: { onChange, ...field }, fieldState }) => (
+                <SelectField
+                  {...field}
+                  label="Moneda base"
+                  options={currencyOptions}
+                  error={fieldState.error?.message}
+                  disabled={isSubmitting || signOut.pending}
+                  required
+                  onValueChange={onChange}
+                />
+              )}
+            />
             <FormField
               label="Zona horaria"
               hint="Ej. America/Mazatlan"
@@ -74,7 +88,7 @@ export function OnboardingPage() {
               {...register('timezone')}
             />
           </div>
-          <fieldset className="mt-1 grid gap-4 rounded-lg border border-slate-200 px-3 pb-3 sm:grid-cols-[1.3fr_0.7fr]">
+          <fieldset className="mt-1 grid items-start gap-4 rounded-lg border border-slate-200 px-3 pb-3 sm:grid-cols-[1.3fr_0.7fr]">
             <legend className="px-1 text-sm font-semibold text-slate-900">
               Sucursal principal
             </legend>
