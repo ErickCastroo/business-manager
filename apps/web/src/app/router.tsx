@@ -11,7 +11,10 @@ import {
   ModulePlaceholderPage,
   NotFoundPage,
   OnboardingPage,
+  ProductCategoriesPage,
+  ProductsPage,
   RegisterPage,
+  UnitsOfMeasurePage,
 } from '@/app/route-components';
 import { AppShell } from '@/components/layout/app-shell';
 import { SessionGate } from '@/features/auth/components/session-gate';
@@ -39,7 +42,7 @@ function withRouteFallback(element: ReactElement) {
 }
 
 const moduleRoutes: RouteObject[] = allNavigationItems
-  .filter((item) => item.href !== '/dashboard' && item.href !== '/administration')
+  .filter((item) => !['/dashboard', '/administration', '/inventory'].includes(item.href))
   .map((item) => ({
     path: item.href.slice(1),
     element: withRouteFallback(<ModulePlaceholderPage item={item} />),
@@ -61,6 +64,23 @@ const workspace: RouteObject = {
       path: 'administration',
       element: withRouteFallback(<MembersPage />),
       handle: { breadcrumb: 'Administración' } satisfies RouteHandle,
+    },
+    {
+      path: 'inventory',
+      handle: { breadcrumb: 'Inventario' } satisfies RouteHandle,
+      children: [
+        { index: true, element: withRouteFallback(<ProductCategoriesPage />) },
+        {
+          path: 'products',
+          element: withRouteFallback(<ProductsPage />),
+          handle: { breadcrumb: 'Productos' } satisfies RouteHandle,
+        },
+        {
+          path: 'units',
+          element: withRouteFallback(<UnitsOfMeasurePage />),
+          handle: { breadcrumb: 'Unidades de medida' } satisfies RouteHandle,
+        },
+      ],
     },
     ...moduleRoutes,
     {

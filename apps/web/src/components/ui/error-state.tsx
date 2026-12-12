@@ -28,7 +28,7 @@ export function ErrorState({
       >
         <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-red-700" />
         <div className="min-w-0">
-          <p>{message}</p>
+          <p className="wrap-anywhere">{message}</p>
           {requestId && (
             <p className="mt-1 text-xs text-red-800">
               Referencia <span className="font-mono wrap-anywhere">{requestId}</span>

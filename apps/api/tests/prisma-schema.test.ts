@@ -26,15 +26,19 @@ const EXPECTED_MODELS = [
   'Currency',
   'MembershipInvitation',
   'Permission',
+  'Product',
+  'ProductCategory',
+  'ProductPrice',
   'RefreshToken',
   'Role',
   'RolePermission',
+  'UnitOfMeasure',
   'User',
   'UserBranchAccess',
 ] as const;
 
 describe('Prisma SQL Server schema', () => {
-  it('uses the SQL Server provider and the security and membership models', () => {
+  it('uses the SQL Server provider and the expected models', () => {
     const models = [...schema.matchAll(/^model\s+(\w+)\s+\{/gm)].map((match) => match[1]).sort();
 
     expect(schema).toMatch(/datasource\s+db\s+\{[\s\S]*?provider\s*=\s*"sqlserver"/);

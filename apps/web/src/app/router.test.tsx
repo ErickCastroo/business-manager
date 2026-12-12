@@ -1,3 +1,9 @@
+import type {
+  ProductCategoryData,
+  ProductData,
+  ProductPricesData,
+  UnitOfMeasureData,
+} from '@business-manager/contracts';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
@@ -60,6 +66,19 @@ const membership = (business: typeof firstBusiness, branchIds: string[]) => ({
   role: ownerRole,
 });
 
+const sampleProduct: ProductData = {
+  id: '70',
+  name: 'Tornillo',
+  sku: 'TOR',
+  barcode: null,
+  description: null,
+  category: null,
+  unit: { id: '60', code: 'PZA', name: 'Pieza' },
+  isActive: true,
+  trackInventory: false,
+  minimumStockDefault: '0.000',
+};
+
 function mockApi({
   signedIn = true,
   initialMemberships = [membership(firstBusiness, ['11', '12'])],
@@ -67,16 +86,149 @@ function mockApi({
   emailAvailable = true,
   additionalMembers = 0,
   directoryUnavailable = (): boolean => false,
+  canCreateCategories = true,
+  initialCategories = [] as ProductCategoryData[],
+  canCreateUnits = true,
+  initialUnits = [] as UnitOfMeasureData[],
+  canManageProducts = true,
+  initialProducts = [] as ProductData[],
+  initialPrices = { MXN: null, USD: null } as ProductPricesData,
 } = {}) {
   let loggedIn = signedIn;
   let memberships = initialMemberships;
   let branches = [mainBranch, northBranch, southBranch];
   let colleague = member;
   let colleagueRemoved = false;
+  let units = initialUnits;
+  let products = initialProducts;
+  let prices = initialPrices;
+  const categoriesByBusiness = new Map<string | null, ProductCategoryData[]>([
+    ['10', initialCategories],
+  ]);
   const ok = (data: unknown, status = 200) => Response.json({ data }, { status });
   const fetchMock = vi.fn(async (input: string, options?: RequestInit) => {
     const { pathname, searchParams } = new URL(input);
     const headers = new Headers(options?.headers);
+    if (/^\/api\/v1\/products\/\d+\/prices$/.test(pathname)) {
+      expect(headers.get('x-business-id')).toBe('10');
+      if (options?.method === 'PATCH') prices = { ...prices, ...JSON.parse(String(options.body)) };
+      return ok(prices);
+    }
+    if (/^\/api\/v1\/products(?:\/\d+)?$/.test(pathname)) {
+      expect(headers.get('x-business-id')).toBe('10');
+      if (options?.method === 'POST') {
+        const { categoryId, unitId, ...input } = JSON.parse(String(options.body));
+        const unit = units.find((row) => row.id === unitId);
+        const category = initialCategories.find((row) => row.id === categoryId);
+        if (!unit) throw new Error('Missing unit fixture.');
+        const row: ProductData = {
+          ...input,
+          id: '70',
+          sku: String(input.sku).toUpperCase(),
+          unit: { id: unit.id, name: unit.name, code: unit.code },
+          category: category ? { id: category.id, name: category.name } : null,
+        };
+        products = [...products, row];
+        return ok(row, 201);
+      }
+      const id = /^\/api\/v1\/products\/(\d+)$/.exec(pathname)?.[1];
+      if (id) {
+        const product = products.find((row) => row.id === id);
+        if (!product) throw new Error('Missing product fixture.');
+        if (options?.method !== 'PATCH') return ok(product);
+        const updated = { ...product, ...JSON.parse(String(options.body)) };
+        products = products.map((row) => (row.id === id ? updated : row));
+        return ok(updated);
+      }
+      const search = searchParams.get('search')?.toUpperCase();
+      const status = searchParams.get('status');
+      const data = products.filter(
+        (row) =>
+          (!status || row.isActive === (status === 'active')) &&
+          (!search ||
+            [row.name, row.sku, row.barcode].some((value) =>
+              value?.toUpperCase().includes(search),
+            )),
+      );
+      return Response.json({ data, meta: { total: data.length, canCreate: canManageProducts } });
+    }
+    if (/^\/api\/v1\/units-of-measure(?:\/\d+)?$/.test(pathname)) {
+      expect(headers.get('x-business-id')).toBe('10');
+      if (options?.method === 'POST') {
+        const input = JSON.parse(String(options.body));
+        const unit = { ...input, code: String(input.code).toUpperCase(), id: '60' };
+        units = [...units, unit];
+        return ok(unit, 201);
+      }
+      const id = pathname.split('/').at(-1);
+      if (options?.method === 'PATCH') {
+        const existing = units.find((unit) => unit.id === id);
+        const updated = { ...existing, ...JSON.parse(String(options.body)) };
+        units = units.map((unit) => (unit.id === id ? updated : unit));
+        return ok(updated);
+      }
+      if (options?.method === 'DELETE') {
+        units = units.filter((unit) => unit.id !== id);
+        return ok({ id, deleted: true });
+      }
+      return Response.json({
+        data: units,
+        meta: { total: units.length, canCreate: canCreateUnits },
+      });
+    }
+    const categoryId = /^\/api\/v1\/product-categories\/(\d+)$/.exec(pathname)?.[1];
+    if (categoryId) {
+      const activeBusiness = headers.get('x-business-id');
+      const data = categoriesByBusiness.get(activeBusiness) ?? [];
+      const category = data.find(({ id }) => id === categoryId);
+      if (!category) throw new Error('Category fixture is missing.');
+      if (options?.method === 'PATCH') {
+        const { name } = JSON.parse(String(options.body));
+        if (data.some((row) => row.id !== categoryId && row.name === name)) {
+          return Response.json(
+            {
+              error: {
+                code: 'PRODUCT_CATEGORY_NAME_ALREADY_EXISTS',
+                message: 'Ya existe una categoría con ese nombre en el negocio.',
+                requestId: 'category-edit-request',
+              },
+            },
+            { status: 409 },
+          );
+        }
+        const updated = { ...category, name };
+        categoriesByBusiness.set(
+          activeBusiness,
+          data.map((row) =>
+            row.id === categoryId
+              ? updated
+              : row.parent?.id === categoryId
+                ? { ...row, parent: { id: categoryId, name } }
+                : row,
+          ),
+        );
+        return ok(updated);
+      }
+      if (options?.method === 'DELETE') {
+        if (data.some(({ parent }) => parent?.id === categoryId)) {
+          return Response.json(
+            {
+              error: {
+                code: 'PRODUCT_CATEGORY_HAS_CHILDREN',
+                message: 'Elimina primero las subcategorías de esta categoría.',
+                requestId: 'category-delete-request',
+              },
+            },
+            { status: 409 },
+          );
+        }
+        categoriesByBusiness.set(
+          activeBusiness,
+          data.filter(({ id }) => id !== categoryId),
+        );
+        return ok({ id: categoryId, deleted: true });
+      }
+    }
     switch (pathname) {
       case '/api/v1/auth/refresh':
         return loggedIn
@@ -123,6 +275,26 @@ function mockApi({
             permissionCodes: ['business.read', 'sales.create', 'customers.read'],
           },
         ]);
+      case '/api/v1/product-categories': {
+        const activeBusiness = headers.get('x-business-id');
+        const data = categoriesByBusiness.get(activeBusiness) ?? [];
+        if (options?.method === 'POST') {
+          const input = JSON.parse(String(options.body));
+          const parent = data.find(({ id }) => id === input.parentId);
+          const category = {
+            id: String(30 + data.length),
+            name: input.name,
+            isActive: true,
+            parent: parent ? { id: parent.id, name: parent.name } : null,
+          };
+          categoriesByBusiness.set(activeBusiness, [...data, category]);
+          return ok(category, 201);
+        }
+        return Response.json({
+          data,
+          meta: { total: data.length, canCreate: canCreateCategories },
+        });
+      }
       case '/api/v1/users': {
         if (directoryUnavailable()) {
           return Response.json(
@@ -242,7 +414,7 @@ describe('application router', () => {
     expect(screen.getAllByText('Sin datos')).toHaveLength(4);
   });
 
-  it('navigates to a prepared module from the sidebar', async () => {
+  it('opens inventory categories from the sidebar', async () => {
     const { user } = renderRoute('/dashboard');
 
     await user.click(await screen.findByRole('link', { name: 'Inventario' }));
@@ -250,7 +422,267 @@ describe('application router', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Inventario' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('El módulo de inventario está preparado')).toBeInTheDocument();
+    expect(await screen.findByText('Aún no hay categorías de productos.')).toBeVisible();
+  });
+
+  it('creates a category and a subcategory in the active business', async () => {
+    const api = mockApi();
+    const { user } = renderRoute('/inventory');
+    await screen.findByRole('table', { name: 'Categorías de productos' });
+    await user.click(screen.getByRole('button', { name: 'Nueva categoría' }));
+    let form = await screen.findByRole('dialog', { name: 'Nueva categoría' });
+    await user.click(within(form).getByRole('button', { name: 'Guardar categoría' }));
+    expect(within(form).getByText('Escribe el nombre de la categoría.')).toBeVisible();
+    await user.type(within(form).getByRole('textbox', { name: 'Nombre' }), ' Bebidas ');
+    await user.click(within(form).getByRole('button', { name: 'Guardar categoría' }));
+    await user.click(await screen.findByRole('button', { name: 'Acciones de Bebidas' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Agregar subcategoría' }));
+    form = await screen.findByRole('dialog', { name: 'Nueva subcategoría' });
+    expect(form).toHaveTextContent('Categoría principal Bebidas');
+    await user.type(within(form).getByRole('textbox', { name: 'Nombre' }), 'Aguas');
+    await user.click(within(form).getByRole('button', { name: 'Guardar categoría' }));
+    expect(await screen.findByRole('row', { name: /Aguas Bebidas/ })).toBeVisible();
+    const writes = api.mock.calls.filter(
+      ([url, options]) => url.endsWith('/product-categories') && options?.method === 'POST',
+    );
+    expect(writes.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+      { name: 'Bebidas' },
+      { name: 'Aguas', parentId: '30' },
+    ]);
+    expect(writes.map(([, options]) => new Headers(options?.headers).get('x-business-id'))).toEqual(
+      ['10', '10'],
+    );
+  });
+
+  it('renames categories and confirms deletion while protecting parents with children', async () => {
+    const main = { id: '40', name: 'Bebidas', parent: null, isActive: true };
+    const sub = {
+      id: '41',
+      name: 'Aguas',
+      parent: { id: main.id, name: main.name },
+      isActive: true,
+    };
+    const api = mockApi({ initialCategories: [main, sub] });
+    const { user } = renderRoute('/inventory');
+    await screen.findByRole('button', { name: 'Sucursal activa: Centro' });
+    async function selectAction(category: string, action: string) {
+      await user.click(await screen.findByRole('button', { name: `Acciones de ${category}` }));
+      await user.click(await screen.findByRole('menuitem', { name: action }));
+    }
+
+    await selectAction('Bebidas', 'Editar');
+    const editor = await screen.findByRole('dialog', { name: 'Editar categoría' });
+    const name = within(editor).getByRole('textbox', { name: 'Nombre' });
+    expect(name).toHaveValue('Bebidas');
+    await user.clear(name);
+    await user.type(name, 'Aguas');
+    await user.click(within(editor).getByRole('button', { name: 'Guardar categoría' }));
+    const editAlert = await within(editor).findByRole('alert');
+    expect(editAlert).toHaveTextContent('No se pudo guardar «Aguas».');
+    expect(editAlert).not.toHaveTextContent('category-edit-request');
+    await user.clear(name);
+    await user.type(name, 'Bebidas frías');
+    await user.click(within(editor).getByRole('button', { name: 'Guardar categoría' }));
+    expect(await screen.findByRole('row', { name: /Aguas Bebidas frías/ })).toBeVisible();
+    await selectAction('Bebidas frías', 'Eliminar');
+    let confirmation = await screen.findByRole('alertdialog', { name: '¿Eliminar categoría?' });
+    expect(confirmation).toHaveTextContent('Bebidas frías');
+    await user.click(within(confirmation).getByRole('button', { name: 'Eliminar categoría' }));
+    const deleteAlert = await within(confirmation).findByRole('alert');
+    expect(deleteAlert).toHaveTextContent(
+      '«Bebidas frías» tiene subcategorías. Elimínalas primero.',
+    );
+    expect(deleteAlert).not.toHaveTextContent('category-delete-request');
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancelar' }));
+    await selectAction('Aguas', 'Eliminar');
+    confirmation = await screen.findByRole('alertdialog', { name: '¿Eliminar categoría?' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancelar' }));
+    expect(
+      api.mock.calls.some(
+        ([url, options]) => url.endsWith('/product-categories/41') && options?.method === 'DELETE',
+      ),
+    ).toBe(false);
+    await selectAction('Aguas', 'Eliminar');
+    confirmation = await screen.findByRole('alertdialog', { name: '¿Eliminar categoría?' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Eliminar categoría' }));
+    expect(await screen.findByText('Categoría «Aguas» eliminada.')).toBeVisible();
+    expect(screen.queryByRole('row', { name: /Aguas/ })).not.toBeInTheDocument();
+    const writes = api.mock.calls.filter(
+      ([, options]) => options?.method === 'DELETE' || options?.method === 'PATCH',
+    );
+    expect(writes.map(([, options]) => new Headers(options?.headers).get('x-business-id'))).toEqual(
+      ['10', '10', '10', '10'],
+    );
+  });
+
+  it('hides category creation when the active role only has read access', async () => {
+    mockApi({ canCreateCategories: false });
+    renderRoute('/inventory');
+    await screen.findByRole('table', { name: 'Categorías de productos' });
+    expect(screen.queryByRole('button', { name: 'Nueva categoría' })).not.toBeInTheDocument();
+  });
+
+  it('opens units from inventory and supports creating, deactivating and deleting one', async () => {
+    const api = mockApi();
+    const { user } = renderRoute('/inventory');
+    await screen.findByRole('button', { name: 'Sucursal activa: Centro' });
+    await user.click(await screen.findByRole('link', { name: 'Unidades de medida' }));
+    expect(await screen.findByRole('heading', { name: 'Unidades de medida' })).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Nueva unidad' }));
+    const create = await screen.findByRole('dialog', { name: 'Nueva unidad' });
+    await user.type(within(create).getByRole('textbox', { name: 'Nombre' }), 'Kilogramo');
+    await user.type(within(create).getByRole('textbox', { name: 'Código' }), 'kg');
+    await user.click(within(create).getByRole('combobox', { name: 'Decimales permitidos' }));
+    await user.click(await screen.findByRole('option', { name: '3 · Ej. 1.125' }));
+    await user.click(within(create).getByRole('button', { name: 'Guardar unidad' }));
+    expect(await screen.findByRole('row', { name: /Kilogramo KG 3 Activa/ })).toBeVisible();
+
+    async function selectAction(action: string) {
+      await user.click(await screen.findByRole('button', { name: 'Acciones de Kilogramo' }));
+      await user.click(await screen.findByRole('menuitem', { name: action }));
+    }
+
+    await selectAction('Editar');
+    const edit = await screen.findByRole('dialog', { name: 'Editar unidad' });
+    expect(within(edit).getByRole('textbox', { name: 'Código' })).toHaveValue('KG');
+    await user.click(within(edit).getByRole('checkbox', { name: 'Unidad activa' }));
+    await user.click(within(edit).getByRole('button', { name: 'Guardar unidad' }));
+    expect(await screen.findByRole('row', { name: /Kilogramo KG 3 Inactiva/ })).toBeVisible();
+
+    await selectAction('Eliminar');
+    const confirmation = await screen.findByRole('alertdialog', { name: '¿Eliminar unidad?' });
+    expect(confirmation).toHaveTextContent('Kilogramo');
+    await user.click(within(confirmation).getByRole('button', { name: 'Eliminar unidad' }));
+    expect(await screen.findByText('Unidad «Kilogramo» eliminada.')).toBeVisible();
+    expect(screen.getByText('Aún no hay unidades de medida.')).toBeVisible();
+    expect(
+      api.mock.calls
+        .filter(([url, options]) => url.includes('/units-of-measure') && options?.method)
+        .map(([, options]) => options?.method),
+    ).toEqual(['POST', 'PATCH', 'DELETE']);
+  });
+
+  it('shows units with read access and hides editing actions', async () => {
+    mockApi({
+      canCreateUnits: false,
+      initialUnits: [{ id: '60', name: 'Pieza', decimalPlaces: 0, code: 'PZA', isActive: true }],
+    });
+    renderRoute('/inventory/units');
+    await screen.findByRole('button', { name: 'Sucursal activa: Centro' });
+    expect(await screen.findByRole('row', { name: /Pieza PZA 0 Activa/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Nueva unidad' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Acciones de Pieza' })).not.toBeInTheDocument();
+  });
+
+  it('creates, opens and deactivates a product with named catalog selections', async () => {
+    const api = mockApi({
+      initialCategories: [{ id: '40', name: 'Ferretería', isActive: true, parent: null }],
+      initialUnits: [{ id: '60', name: 'Pieza', code: 'PZA', decimalPlaces: 0, isActive: true }],
+    });
+    const { user } = renderRoute('/inventory');
+    await screen.findByRole('button', { name: 'Sucursal activa: Centro' });
+    await user.click(await screen.findByRole('link', { name: 'Productos' }));
+    await user.click(await screen.findByRole('button', { name: 'Nuevo producto' }));
+    const form = await screen.findByRole('dialog', { name: 'Nuevo producto' });
+    await user.type(within(form).getByRole('textbox', { name: 'Nombre' }), 'Tornillo');
+    await user.type(within(form).getByRole('textbox', { name: 'SKU' }), 'tor_123');
+    await user.type(within(form).getByRole('textbox', { name: 'Código de barras' }), '00012345');
+    await user.click(within(form).getByRole('combobox', { name: 'Categoría' }));
+    await user.click(await screen.findByRole('option', { name: 'Ferretería' }));
+    await user.click(within(form).getByRole('combobox', { name: 'Unidad de medida' }));
+    await user.click(await screen.findByRole('option', { name: /Pieza/ }));
+    const threshold = within(form).getByRole('textbox', { name: 'Stock mínimo' });
+    await user.clear(threshold);
+    await user.paste('12kg');
+    expect(threshold).toHaveValue('');
+    await user.type(threshold, '5,125');
+    await user.type(threshold, 'a6.7');
+    expect(threshold).toHaveValue('5,125');
+    await user.click(within(form).getByRole('button', { name: 'Guardar producto' }));
+    expect(
+      await screen.findByRole('row', { name: /Tornillo TOR_123 Ferretería Pieza Activo/ }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Tornillo' }));
+    const detail = await screen.findByRole('dialog', { name: 'Tornillo' });
+    expect(await within(detail).findByText('00012345')).toBeVisible();
+    expect(within(detail).getByText('5.125')).toBeVisible();
+    await user.click(within(detail).getByRole('button', { name: 'Editar producto' }));
+    const edit = await screen.findByRole('dialog', { name: 'Editar producto' });
+    await user.click(within(edit).getByRole('checkbox', { name: 'Producto activo' }));
+    await user.click(within(edit).getByRole('button', { name: 'Guardar producto' }));
+    expect(
+      await screen.findByRole('row', { name: /Tornillo TOR_123 Ferretería Pieza Inactivo/ }),
+    ).toBeVisible();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar productos' }), 'no existe');
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    expect(
+      await screen.findByText('No hay productos que coincidan con los filtros.'),
+    ).toBeVisible();
+    const writes = api.mock.calls.filter(
+      ([url, options]) => /\/products(?:\/70)?$/.test(url) && options?.method,
+    );
+    expect(JSON.parse(String(writes[0]?.[1]?.body))).toMatchObject({
+      categoryId: '40',
+      unitId: '60',
+      minimumStockDefault: '5.125',
+      barcode: '00012345',
+    });
+    expect(JSON.parse(String(writes[1]?.[1]?.body))).toEqual({ isActive: false });
+  });
+
+  it('lets a read-only role open product details while hiding editing actions', async () => {
+    mockApi({
+      canManageProducts: false,
+      initialProducts: [sampleProduct],
+      initialPrices: { MXN: '75.4321', USD: null },
+    });
+    const { user } = renderRoute('/inventory/products');
+    await screen.findByRole('button', { name: 'Sucursal activa: Centro' });
+    await user.click(await screen.findByRole('button', { name: 'Tornillo' }));
+    const detail = await screen.findByRole('dialog', { name: 'Tornillo' });
+    expect(await within(detail).findByText('Pieza (PZA)')).toBeVisible();
+    expect(await within(detail).findByText(/75\.4321/)).toBeVisible();
+    expect(
+      within(detail).queryByRole('button', { name: 'Editar precios' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(detail).queryByRole('button', { name: 'Editar producto' }),
+    ).not.toBeInTheDocument();
+    await user.click(within(detail).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('button', { name: 'Nuevo producto' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Acciones de Tornillo' })).not.toBeInTheDocument();
+  });
+
+  it('sets a price and clears the other currency through the product details', async () => {
+    const api = mockApi({
+      initialProducts: [sampleProduct],
+      initialPrices: { MXN: null, USD: '2.5000' },
+    });
+    const { user } = renderRoute('/inventory/products');
+    await screen.findByRole('button', { name: 'Sucursal activa: Centro' });
+    await user.click(await screen.findByRole('button', { name: 'Tornillo' }));
+    const detail = await screen.findByRole('dialog', { name: 'Tornillo' });
+    const panel = within(await within(detail).findByRole('region', { name: 'Precios de venta' }));
+    await user.click(await panel.findByRole('button', { name: 'Editar precios' }));
+    await user.type(panel.getByRole('textbox', { name: 'Precio en MXN' }), '125.4321');
+    await user.click(panel.getByRole('button', { name: 'Guardar precios' }));
+    expect(await panel.findByText('Precios guardados.')).toBeVisible();
+    expect(panel.getByText(/125\.4321/)).toBeVisible();
+    expect(panel.getByText(/2\.5000/)).toBeVisible();
+
+    await user.click(panel.getByRole('button', { name: 'Editar precios' }));
+    await user.clear(panel.getByRole('textbox', { name: 'Precio en USD' }));
+    await user.click(panel.getByRole('button', { name: 'Guardar precios' }));
+    expect(await panel.findByText('Sin precio')).toBeVisible();
+    const writes = api.mock.calls.filter(
+      ([url, options]) => url.endsWith('/products/70/prices') && options?.method === 'PATCH',
+    );
+    expect(writes.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+      { MXN: '125.4321' },
+      { USD: null },
+    ]);
   });
 
   it('opens the responsive navigation and closes it after navigating', async () => {

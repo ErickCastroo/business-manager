@@ -123,6 +123,37 @@ un evento `REMOVE` de auditoría en la misma transacción. La fila de membresía
 conserva sus referencias históricas. Si esa persona acepta otra invitación al
 mismo negocio, se usa la misma fila con el nuevo rol y las nuevas asignaciones.
 
+La primera migración de inventario agrega `ProductCategories`. El nombre es
+único por negocio. La clave foránea compuesta de `BusinessId` y
+`ParentCategoryId` impide enlazar una subcategoría con una categoría de otro
+negocio. Crear, renombrar y eliminar una categoría guarda el evento de auditoría
+en la misma transacción. La eliminación exige que la categoría no tenga
+subcategorías y conserva su última versión en `AuditLogs.BeforeJson`.
+
+La migración `20261209120000_units_of_measure` agrega `UnitsOfMeasure`.
+Cada código es único dentro de su negocio y una restricción `CHECK` limita los
+decimales a 0–3, de acuerdo con la precisión prevista para cantidades de inventario.
+La clave alternativa `(BusinessId, UnitId)` permite que futuras relaciones validen
+el negocio en la base de datos. Las altas, ediciones y bajas físicas de unidades
+se registran en `AuditLogs` dentro de la misma transacción.
+
+La migración `20261209130000_products` agrega `Products`, con SKU único por
+negocio e índices de nombre y código de barras. Las claves foráneas compuestas
+vinculan cada producto a una unidad y, opcionalmente, a una categoría del mismo
+negocio e impiden eliminar catálogos asociados. El stock mínimo es una
+configuración no negativa en `DECIMAL(18,3)`. El servicio lo lee como texto
+decimal para conservar la precisión al serializarlo. El alta y las ediciones
+escriben su auditoría dentro de la misma transacción.
+
+La migración `20261211120000_product_prices` agrega `ProductPrices`. La clave
+`(BusinessId, ProductId, CurrencyCode)` garantiza un precio vigente por moneda
+para cada producto. Una clave foránea compuesta obliga a que el producto
+pertenezca al negocio y otra valida la moneda contra `Currencies`.
+Los importes se almacenan en `DECIMAL(19,4)`, se leen como texto decimal y
+admiten cero. La ausencia de una fila representa un precio sin configurar.
+La edición de una o ambas monedas guarda un evento `ProductPrices` con los
+valores anteriores y nuevos en la misma transacción.
+
 ## Migración
 
 La migración inicial está en:

@@ -10,12 +10,13 @@ datasource db {
 }
 
 model Currency {
-  code          String     @id @map("CurrencyCode") @db.Char(3)
-  name          String     @map("Name") @db.NVarChar(50)
-  symbol        String     @map("Symbol") @db.NVarChar(10)
-  decimalPlaces Int        @map("DecimalPlaces") @db.TinyInt
-  isActive      Boolean    @map("IsActive") @db.Bit
+  code          String         @id @map("CurrencyCode") @db.Char(3)
+  name          String         @map("Name") @db.NVarChar(50)
+  symbol        String         @map("Symbol") @db.NVarChar(10)
+  decimalPlaces Int            @map("DecimalPlaces") @db.TinyInt
+  isActive      Boolean        @map("IsActive") @db.Bit
   businesses    Business[]
+  productPrices ProductPrice[]
 
   @@map("Currencies")
 }
@@ -57,9 +58,86 @@ model Business {
   businessUsers      BusinessUser[]
   auditLogs          AuditLog[]
   invitations        MembershipInvitation[]
+  productCategories  ProductCategory[]
+  unitsOfMeasure     UnitOfMeasure[]
+  products           Product[]
+  productPrices      ProductPrice[]
 
   @@index([baseCurrencyCode], map: "IX_Businesses_BaseCurrencyCode")
   @@map("Businesses")
+}
+
+model ProductCategory {
+  id         BigInt            @id @default(autoincrement()) @map("ProductCategoryId")
+  businessId BigInt            @map("BusinessId")
+  parentId   BigInt?           @map("ParentCategoryId")
+  name       String            @map("Name") @db.NVarChar(100)
+  isActive   Boolean           @default(true) @map("IsActive") @db.Bit
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parent     ProductCategory?  @relation("ProductCategoryTree", fields: [businessId, parentId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  children   ProductCategory[] @relation("ProductCategoryTree")
+  products   Product[]
+
+  @@unique([businessId, name], map: "UQ_ProductCategories_BusinessId_Name")
+  @@unique([businessId, id], map: "AK_ProductCategories_BusinessId_ProductCategoryId")
+  @@index([businessId, parentId], map: "IX_ProductCategories_BusinessId_ParentCategoryId")
+  @@map("ProductCategories")
+}
+
+model UnitOfMeasure {
+  id            BigInt    @id @default(autoincrement()) @map("UnitId")
+  businessId    BigInt    @map("BusinessId")
+  code          String    @map("Code") @db.NVarChar(20)
+  name          String    @map("Name") @db.NVarChar(50)
+  decimalPlaces Int       @default(0) @map("DecimalPlaces") @db.TinyInt
+  isActive      Boolean   @default(true) @map("IsActive") @db.Bit
+  business      Business  @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  products      Product[]
+
+  @@unique([businessId, code], map: "UQ_UnitsOfMeasure_BusinessId_Code")
+  @@unique([businessId, id], map: "AK_UnitsOfMeasure_BusinessId_UnitId")
+  @@map("UnitsOfMeasure")
+}
+
+model Product {
+  id                  BigInt           @id @default(autoincrement()) @map("ProductId")
+  businessId          BigInt           @map("BusinessId")
+  categoryId          BigInt?          @map("CategoryId")
+  unitId              BigInt           @map("UnitId")
+  sku                 String           @map("Sku") @db.NVarChar(50)
+  barcode             String?          @map("Barcode") @db.NVarChar(80)
+  name                String           @map("Name") @db.NVarChar(150)
+  description         String?          @map("Description") @db.NVarChar(500)
+  trackInventory      Boolean          @map("TrackInventory") @db.Bit
+  minimumStockDefault Decimal          @default(0) @map("MinimumStockDefault") @db.Decimal(18, 3)
+  isActive            Boolean          @map("IsActive") @db.Bit
+  createdAt           DateTime         @default(dbgenerated("sysutcdatetime()")) @map("CreatedAt") @db.DateTime2
+  updatedAt           DateTime?        @updatedAt @map("UpdatedAt") @db.DateTime2
+  business            Business         @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  category            ProductCategory? @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  unit                UnitOfMeasure    @relation(fields: [businessId, unitId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  prices              ProductPrice[]
+
+  @@unique([businessId, sku], map: "UQ_Products_BusinessId_Sku")
+  @@unique([businessId, id], map: "AK_Products_BusinessId_ProductId")
+  @@index([businessId, name], map: "IX_Products_BusinessId_Name")
+  @@index([businessId, barcode], map: "IX_Products_BusinessId_Barcode")
+  @@map("Products")
+}
+
+model ProductPrice {
+  id           BigInt   @id @default(autoincrement()) @map("ProductPriceId")
+  businessId   BigInt   @map("BusinessId")
+  productId    BigInt   @map("ProductId")
+  currencyCode String   @map("CurrencyCode") @db.Char(3)
+  salePrice    Decimal  @map("SalePrice") @db.Decimal(19, 4)
+  updatedAt    DateTime @default(dbgenerated("sysutcdatetime()")) @updatedAt @map("UpdatedAt") @db.DateTime2
+  business     Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  product      Product  @relation(fields: [businessId, productId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  currency     Currency @relation(fields: [currencyCode], references: [code], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([businessId, productId, currencyCode], map: "UQ_ProductPrices_BusinessId_ProductId_CurrencyCode")
+  @@map("ProductPrices")
 }
 
 model Branch {

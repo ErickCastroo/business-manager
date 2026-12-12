@@ -1,5 +1,20 @@
 import { lazy } from 'react';
 
+export const ProductsPage = lazy(async () => {
+  const module = await import('@/features/inventory/pages/products-page');
+  return { default: module.ProductsPage };
+});
+
+export const ProductCategoriesPage = lazy(async () => {
+  const module = await import('@/features/inventory/pages/product-categories-page');
+  return { default: module.ProductCategoriesPage };
+});
+
+export const UnitsOfMeasurePage = lazy(async () => {
+  const module = await import('@/features/inventory/pages/units-of-measure-page');
+  return { default: module.UnitsOfMeasurePage };
+});
+
 export const MembersPage = lazy(async () => {
   const module = await import('@/features/members/pages/members-page');
   return { default: module.MembersPage };

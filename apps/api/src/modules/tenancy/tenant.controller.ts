@@ -20,7 +20,7 @@ const pageNumber = (max: number) =>
     .regex(/^[1-9][0-9]{0,6}$/)
     .transform(Number)
     .pipe(z.number().max(max));
-const pageSchema = z.strictObject({
+export const pageSchema = z.strictObject({
   page: pageNumber(1_000_000).default(1),
   pageSize: pageNumber(100).default(25),
 });
@@ -78,7 +78,11 @@ export function paginated<T>(
 }
 
 export function parsePage(request: Request): PageInput {
-  return parse(pageSchema, request.query, 'query');
+  return parseQuery(request, pageSchema);
+}
+
+export function parseQuery<T>(request: Request, schema: z.ZodType<T>): T {
+  return parse(schema, request.query, 'query');
 }
 
 export function createTenantController(getService: () => TenantService) {

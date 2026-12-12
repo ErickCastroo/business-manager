@@ -215,3 +215,31 @@ requieren STARTTLS fuera de localhost. Reinicia la API al cambiar el `.env`.
 Para una prueba solo en tu PC, apunta a un servidor de captura SMTP en
 `127.0.0.1` y a `INVITATION_WEB_URL=http://localhost:5173`. Usa exclusivamente
 direcciones de prueba y abre el correo desde la bandeja local del capturador.
+
+## Inventario
+
+En **Inventario**, usa **Nueva categoría** para crear un grupo de productos
+o abre **⋯** en una fila para editar su nombre, agregar una subcategoría o
+eliminarla. La eliminación pide confirmación y está disponible para categorías
+sin subcategorías.
+El listado pertenece al negocio activo. Con `products.read` puedes consultar
+el catálogo y con `products.manage` puedes crear, editar y eliminar categorías.
+
+En **Inventario → Unidades de medida**, registra unidades con nombre, código y de
+0 a 3 decimales. Usa 0 para piezas enteras y 3 para cantidades como 0.125 kg.
+Desde **⋯ → Editar** puedes cambiar sus datos o desmarcar **Unidad activa**.
+**⋯ → Eliminar** pide confirmación. Se aplican los mismos permisos
+`products.read` y `products.manage` que en el catálogo de categorías.
+Las rutas están documentadas en [docs/API.md](docs/API.md).
+
+En **Inventario → Productos**, usa **Nuevo producto** para registrar el nombre, el
+SKU y la unidad de medida. Puedes añadir una categoría y un código de barras,
+configurar el control de existencias y definir un stock mínimo de hasta tres
+decimales con punto o coma. Busca por nombre,
+SKU o código de barras y filtra por estado. Haz clic en el nombre para consultar
+la ficha. Para activar o desactivar un producto, usa **⋯ → Editar** y cambia
+**Producto activo**.
+
+En la ficha del producto, abre **Precios de venta → Editar precios** para guardar
+importes independientes en MXN y USD. Puedes usar hasta cuatro decimales.
+Si quieres quitar un precio, deja vacío el campo de esa moneda y guarda.

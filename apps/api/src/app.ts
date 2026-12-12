@@ -16,6 +16,9 @@ import {
   type InvitationMailer,
 } from './modules/members/invitation-mailer.js';
 import { createMembersRouters } from './modules/members/members.routes.js';
+import { createProductCategoriesRouter } from './modules/product-categories/product-categories.routes.js';
+import { createProductsRouter } from './modules/products/products.routes.js';
+import { createUnitsOfMeasureRouter } from './modules/units-of-measure/units-of-measure.routes.js';
 import { createTenantRouters } from './modules/tenancy/tenant.routes.js';
 import { createOpenApiDocument } from './openapi.js';
 import { AppError } from './shared/errors/app-error.js';
@@ -90,6 +93,9 @@ export function createApp(options: AppOptions = {}): express.Express {
   app.use('/api/v1/branches', branches);
   app.use('/api/v1/users', users);
   app.use('/api/v1/roles', roles);
+  app.use('/api/v1/product-categories', createProductCategoriesRouter(security));
+  app.use('/api/v1/products', createProductsRouter(security));
+  app.use('/api/v1/units-of-measure', createUnitsOfMeasureRouter(security));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

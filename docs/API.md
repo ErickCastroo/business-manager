@@ -333,6 +333,102 @@ quitar las asignaciones de sucursal y registrar la baja en auditoría.
 La cuenta de la persona se conserva. La membresía deja de aparecer en el listado
 y solo vuelve mediante una nueva invitación aceptada.
 
+## Categorías de productos
+
+Las rutas requieren un token de acceso y el encabezado `X-Business-Id`. El
+servidor resuelve la membresía y los permisos para el negocio seleccionado.
+
+| Método y ruta                           | Permiso           | Resultado                                                                        |
+| --------------------------------------- | ----------------- | -------------------------------------------------------------------------------- |
+| `GET /api/v1/product-categories`        | `products.read`   | Lista paginada por `page` y `pageSize`, con `meta.canCreate` para el rol activo. |
+| `POST /api/v1/product-categories`       | `products.manage` | Crea una categoría y devuelve `201`.                                             |
+| `PATCH /api/v1/product-categories/:id`  | `products.manage` | Actualiza el nombre y devuelve la categoría con `200`.                           |
+| `DELETE /api/v1/product-categories/:id` | `products.manage` | Elimina la categoría y devuelve `{ "id": "...", "deleted": true }` con `200`.    |
+
+Envía `name` de hasta 100 caracteres y, para una subcategoría, `parentId`
+con el ID de una categoría activa del mismo negocio. La respuesta devuelve
+`id`, `name`, `isActive` y `parent`. Para una categoría principal, `parent`
+es `null`. Para una subcategoría, contiene `id` y `name`.
+Un nombre repetido en el mismo negocio devuelve `409 PRODUCT_CATEGORY_NAME_ALREADY_EXISTS`.
+Una categoría principal ajena, inexistente o inactiva devuelve
+`404 PRODUCT_CATEGORY_PARENT_NOT_FOUND`.
+
+Para editar, envía `name`. Para eliminar, confirma la acción en la interfaz.
+Una categoría con subcategorías devuelve `409 PRODUCT_CATEGORY_HAS_CHILDREN`.
+Una restricción de clave foránea devuelve `409 PRODUCT_CATEGORY_IN_USE`.
+Un ID ajeno o inexistente devuelve `404 PRODUCT_CATEGORY_NOT_FOUND`.
+Las tres operaciones de escritura usan el mismo permiso `products.manage`.
+El listado conserva el campo `meta.canCreate` para mostrar sus acciones.
+
+## Unidades de medida
+
+Las operaciones requieren un access token y el encabezado `X-Business-Id`.
+El servidor verifica la membresía y el permiso sobre el negocio seleccionado.
+
+| Método y ruta                         | Permiso           | Resultado                                                                                  |
+| ------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------ |
+| `GET /api/v1/units-of-measure`        | `products.read`   | Lista unidades activas e inactivas. Admite `page` y `pageSize` e incluye `meta.canCreate`. |
+| `POST /api/v1/units-of-measure`       | `products.manage` | Crea y devuelve la unidad con `201`.                                                       |
+| `PATCH /api/v1/units-of-measure/:id`  | `products.manage` | Edita uno o más campos y devuelve la unidad con `200`.                                     |
+| `DELETE /api/v1/units-of-measure/:id` | `products.manage` | Elimina la unidad y devuelve `{ "id": "...", "deleted": true }` con `200`.                 |
+
+El alta requiere `name` (hasta 50 caracteres), `code` (hasta 20 letras, números,
+guiones o guiones bajos), `decimalPlaces` (entero de 0 a 3) e `isActive` (booleano).
+El servidor guarda el código en mayúsculas y lo mantiene único por negocio.
+Para desactivar una unidad envía `{ "isActive": false }` con `PATCH`.
+
+Un código duplicado devuelve `409 UNIT_OF_MEASURE_CODE_ALREADY_EXISTS`. Editar o
+eliminar una unidad ajena o inexistente devuelve `404 UNIT_OF_MEASURE_NOT_FOUND`.
+Si una clave foránea impide el borrado, devuelve `409 UNIT_OF_MEASURE_IN_USE`.
+
+## Productos
+
+Las rutas requieren un token de acceso y `X-Business-Id`. El servicio verifica
+la membresía y aísla los datos del negocio activo.
+
+| Método y ruta                | Permiso           | Resultado                                                                                |
+| ---------------------------- | ----------------- | ---------------------------------------------------------------------------------------- |
+| `GET /api/v1/products`       | `products.read`   | Lista paginada con `page`, `pageSize` y `meta.canCreate`.                                |
+| `GET /api/v1/products/:id`   | `products.read`   | Consulta la ficha del producto.                                                          |
+| `POST /api/v1/products`      | `products.manage` | Crea el producto y devuelve `201`.                                                       |
+| `PATCH /api/v1/products/:id` | `products.manage` | Edita los campos enviados y devuelve `200`. Usa `{ "isActive": false }` para desactivar. |
+
+El listado admite `search` (hasta 150 caracteres) sobre nombre, SKU o código de
+barras y `status=active` o `status=inactive`. Por defecto lista todos los estados.
+
+El alta requiere `name`, `sku` y `unitId`. Admite `categoryId`, `barcode`,
+`description`, `isActive`, `trackInventory` y `minimumStockDefault`. La unidad
+y la categoría que se asignan deben estar activas y pertenecer al negocio. El
+alta empieza activa, con control de existencias y stock mínimo de cero por defecto.
+Envía `minimumStockDefault` como cadena decimal no negativa de hasta tres
+decimales, por ejemplo `"2.125"`. Las respuestas incluyen `category` y `unit`
+con sus nombres. Para quitar la categoría, envía `{ "categoryId": null }`.
+
+El SKU se guarda en mayúsculas y un duplicado devuelve
+`409 PRODUCT_SKU_ALREADY_EXISTS`. Se admiten códigos de barras compartidos.
+Un producto ajeno o inexistente devuelve `404 PRODUCT_NOT_FOUND`. Las referencias
+que no pueden asignarse devuelven `404 PRODUCT_CATEGORY_NOT_AVAILABLE` o
+`404 PRODUCT_UNIT_NOT_AVAILABLE`.
+
+### Precios de venta
+
+| Método y ruta                       | Permiso           | Resultado                                                |
+| ----------------------------------- | ----------------- | -------------------------------------------------------- |
+| `GET /api/v1/products/:id/prices`   | `products.read`   | Devuelve los precios configurados en MXN y USD.          |
+| `PATCH /api/v1/products/:id/prices` | `products.manage` | Actualiza las monedas enviadas y devuelve ambos precios. |
+
+Usa el mismo encabezado `X-Business-Id` que para consultar el producto.
+Envía uno o ambos precios como cadenas decimales no negativas de hasta cuatro
+decimales. Por ejemplo, `{ "MXN": "125.4321", "USD": "7.25" }`. Si omites
+una moneda, conserva su precio. Envía `null` para quitar el precio de una
+moneda. El valor `"0"` representa un precio de cero.
+
+La respuesta incluye ambas claves, con cuatro decimales en los precios
+configurados y `null` donde falta un precio. Un producto ajeno o inexistente
+devuelve `404 PRODUCT_NOT_FOUND`. Una moneda deshabilitada devuelve
+`409 PRODUCT_PRICE_CURRENCY_UNAVAILABLE` cuando se intenta asignarle un precio.
+Si persiste un conflicto de escritura, devuelve `409 PRODUCT_PRICES_CONFLICT`.
+
 ## Prueba de integración con SQL Server
 
 La prueba crea dos usuarios con correos aleatorios, valida los cinco flujos contra

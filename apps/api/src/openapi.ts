@@ -5,6 +5,11 @@ import {
   businessDataSchema,
   createBranchSchema,
   createBusinessSchema,
+  createProductCategorySchema,
+  createProductSchema,
+  createUnitOfMeasureSchema,
+  deletedProductCategoryDataSchema,
+  deletedUnitOfMeasureDataSchema,
   emailInvitationDataSchema,
   invitationDataSchema,
   inviteMemberSchema,
@@ -14,13 +19,22 @@ import {
   memberDataSchema,
   memberRoleSchema,
   onboardingDataSchema,
+  productCategoryDataSchema,
+  productDataSchema,
+  productFiltersSchema,
+  productPricesDataSchema,
   refreshDataSchema,
   registerRequestSchema,
   removedMemberDataSchema,
   tenantIdSchema,
+  unitOfMeasureDataSchema,
   updateBranchSchema,
   updateBusinessSchema,
   updateMemberSchema,
+  updateProductCategorySchema,
+  updateProductPricesSchema,
+  updateProductSchema,
+  updateUnitOfMeasureSchema,
 } from '@business-manager/contracts';
 import { z } from 'zod';
 
@@ -39,8 +53,11 @@ const errorResponseSchema = z.object({
   }),
 });
 
-function toOpenApiSchema(schema: z.ZodType): Record<string, unknown> {
-  const { $schema: _jsonSchemaDialect, ...openApiSchema } = z.toJSONSchema(schema);
+function toOpenApiSchema(
+  schema: z.ZodType,
+  io: 'input' | 'output' = 'output',
+): Record<string, unknown> {
+  const { $schema: _jsonSchemaDialect, ...openApiSchema } = z.toJSONSchema(schema, { io });
 
   return openApiSchema;
 }
@@ -64,8 +81,8 @@ function documentedError(description: string) {
   };
 }
 
-function jsonContent(schema: z.ZodType) {
-  return { 'application/json': { schema: toOpenApiSchema(schema) } };
+function jsonContent(schema: z.ZodType, io?: 'input' | 'output') {
+  return { 'application/json': { schema: toOpenApiSchema(schema, io) } };
 }
 
 function tenantOperation(options: {
@@ -77,6 +94,8 @@ function tenantOperation(options: {
   id?: boolean;
   businessHeader?: boolean;
   paginated?: boolean;
+  pageMeta?: z.ZodRawShape;
+  query?: Record<string, z.ZodType>;
   created?: boolean;
   conflict?: string;
   notFound?: string;
@@ -94,6 +113,7 @@ function tenantOperation(options: {
           pageSize: z.int().positive(),
           total: z.int().nonnegative(),
           totalPages: z.int().nonnegative(),
+          ...options.pageMeta,
         }),
       })
     : successEnvelope(options.data);
@@ -125,8 +145,15 @@ function tenantOperation(options: {
             },
           ]
         : []),
+      ...Object.entries(options.query ?? {}).map(([name, schema]) => ({
+        in: 'query',
+        name,
+        schema: toOpenApiSchema(schema),
+      })),
     ],
-    ...(options.body && { requestBody: { content: jsonContent(options.body), required: true } }),
+    ...(options.body && {
+      requestBody: { content: jsonContent(options.body, 'input'), required: true },
+    }),
     responses: {
       [options.created ? 201 : 200]: {
         content: jsonContent(envelope),
@@ -157,6 +184,168 @@ const businesses = { tag: 'Businesses', data: businessDataSchema };
 const branches = { tag: 'Branches', data: branchDataSchema, businessHeader: true };
 
 const tenantPaths = {
+  '/api/v1/products': {
+    get: tenantOperation({
+      tag: 'Inventory',
+      data: productDataSchema,
+      summary: 'Listar productos por nombre, SKU o código de barras',
+      businessHeader: true,
+      permission: 'products.read',
+      paginated: true,
+      pageMeta: { canCreate: z.boolean() },
+      query: productFiltersSchema.shape,
+      notFound: 'El negocio no está disponible.',
+    }),
+    post: tenantOperation({
+      tag: 'Inventory',
+      data: productDataSchema,
+      summary: 'Crear un producto',
+      businessHeader: true,
+      permission: 'products.manage',
+      body: createProductSchema,
+      created: true,
+      conflict: 'El SKU ya existe en el negocio.',
+      notFound: 'El negocio, la unidad o la categoría no está disponible.',
+    }),
+  },
+  '/api/v1/products/{id}': {
+    get: tenantOperation({
+      tag: 'Inventory',
+      data: productDataSchema,
+      summary: 'Consultar un producto',
+      id: true,
+      businessHeader: true,
+      permission: 'products.read',
+      notFound: 'El negocio o el producto no está disponible.',
+    }),
+    patch: tenantOperation({
+      tag: 'Inventory',
+      data: productDataSchema,
+      summary: 'Editar un producto o cambiar su estado',
+      id: true,
+      businessHeader: true,
+      permission: 'products.manage',
+      body: updateProductSchema,
+      conflict: 'El SKU ya existe en el negocio.',
+      notFound: 'El negocio, el producto, la unidad o la categoría no está disponible.',
+    }),
+  },
+  '/api/v1/products/{id}/prices': {
+    get: tenantOperation({
+      tag: 'Inventory',
+      data: productPricesDataSchema,
+      summary: 'Consultar precios de venta en MXN y USD',
+      id: true,
+      businessHeader: true,
+      permission: 'products.read',
+      notFound: 'El negocio o el producto no está disponible.',
+    }),
+    patch: tenantOperation({
+      tag: 'Inventory',
+      data: productPricesDataSchema,
+      summary: 'Cambiar los precios de venta del producto',
+      id: true,
+      businessHeader: true,
+      permission: 'products.manage',
+      description:
+        'Requiere products.manage. Envía solo las monedas que quieras cambiar. Envía null para quitar un precio.',
+      body: updateProductPricesSchema,
+      notFound: 'El negocio o el producto no está disponible.',
+      conflict: 'Una moneda no está disponible o se produjo un cambio concurrente.',
+    }),
+  },
+  '/api/v1/product-categories': {
+    get: tenantOperation({
+      tag: 'Inventory',
+      data: productCategoryDataSchema,
+      summary: 'Listar categorías de productos',
+      businessHeader: true,
+      permission: 'products.read',
+      paginated: true,
+      pageMeta: { canCreate: z.boolean() },
+      notFound: 'El negocio no está disponible.',
+    }),
+    post: tenantOperation({
+      tag: 'Inventory',
+      data: productCategoryDataSchema,
+      summary: 'Crear una categoría de productos',
+      businessHeader: true,
+      permission: 'products.manage',
+      body: createProductCategorySchema,
+      created: true,
+      conflict: 'El negocio ya tiene una categoría con ese nombre.',
+      notFound: 'El negocio o la categoría principal no está disponible.',
+    }),
+  },
+  '/api/v1/product-categories/{id}': {
+    patch: tenantOperation({
+      tag: 'Inventory',
+      data: productCategoryDataSchema,
+      summary: 'Cambiar el nombre de una categoría de productos',
+      id: true,
+      businessHeader: true,
+      permission: 'products.manage',
+      body: updateProductCategorySchema,
+      conflict: 'El negocio ya tiene una categoría con ese nombre.',
+      notFound: 'El negocio o la categoría no está disponible.',
+    }),
+    delete: tenantOperation({
+      tag: 'Inventory',
+      data: deletedProductCategoryDataSchema,
+      summary: 'Eliminar una categoría de productos',
+      id: true,
+      businessHeader: true,
+      permission: 'products.manage',
+      conflict: 'La categoría tiene subcategorías o registros asociados.',
+      notFound: 'El negocio o la categoría no está disponible.',
+    }),
+  },
+  '/api/v1/units-of-measure': {
+    get: tenantOperation({
+      tag: 'Inventory',
+      data: unitOfMeasureDataSchema,
+      summary: 'Listar unidades de medida',
+      businessHeader: true,
+      permission: 'products.read',
+      paginated: true,
+      pageMeta: { canCreate: z.boolean() },
+      notFound: 'El negocio no está disponible.',
+    }),
+    post: tenantOperation({
+      tag: 'Inventory',
+      data: unitOfMeasureDataSchema,
+      summary: 'Crear una unidad de medida',
+      businessHeader: true,
+      permission: 'products.manage',
+      body: createUnitOfMeasureSchema,
+      created: true,
+      conflict: 'El negocio ya tiene una unidad con ese código.',
+      notFound: 'El negocio no está disponible.',
+    }),
+  },
+  '/api/v1/units-of-measure/{id}': {
+    patch: tenantOperation({
+      tag: 'Inventory',
+      data: unitOfMeasureDataSchema,
+      summary: 'Editar una unidad de medida',
+      id: true,
+      businessHeader: true,
+      permission: 'products.manage',
+      body: updateUnitOfMeasureSchema,
+      conflict: 'El negocio ya tiene una unidad con ese código.',
+      notFound: 'El negocio o la unidad no está disponible.',
+    }),
+    delete: tenantOperation({
+      tag: 'Inventory',
+      data: deletedUnitOfMeasureDataSchema,
+      summary: 'Eliminar una unidad de medida',
+      id: true,
+      businessHeader: true,
+      permission: 'products.manage',
+      conflict: 'La unidad tiene registros asociados.',
+      notFound: 'El negocio o la unidad no está disponible.',
+    }),
+  },
   '/api/v1/businesses': {
     get: tenantOperation({
       ...businesses,
