@@ -1,0 +1,48 @@
+meta {
+  name: Create product
+  type: http
+  seq: 10
+  tags: [
+    inventory
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/products
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "name": "Producto de prueba",
+    "sku": "PROD-BRUNO",
+    "unitId": "{{unitOfMeasureId}}",
+    "trackInventory": true,
+    "minimumStockDefault": "2.125"
+  }
+}
+
+script:post-response {
+  bru.setVar("productId", "");
+  if (res.getStatus() === 201) {
+    bru.setVar("productId", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("crea el producto de prueba", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().data.unit.id).to.equal(bru.getVar("unitOfMeasureId"));
+    expect(res.getBody().data.minimumStockDefault).to.equal("2.125");
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

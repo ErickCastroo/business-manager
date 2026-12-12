@@ -1,0 +1,31 @@
+meta {
+  name: List products
+  type: http
+  seq: 9
+  tags: [
+    inventory
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/products?page=1&pageSize=25
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+tests {
+  test("lista productos del negocio", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.be.an("array");
+    expect(res.getBody().meta.canCreate).to.be.a("boolean");
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

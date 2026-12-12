@@ -108,6 +108,40 @@ del equipo y requiere una nueva invitación para reincorporarla.
 Estas peticiones se ejecutan individualmente. Los comandos habituales de Bruno
 las excluyen para que cada ejecución tenga un objetivo de prueba definido.
 
+## Categorías de productos
+
+Inicia sesión en el negocio de prueba y ejecuta `Tenancy > List businesses`
+para cargar `demoBusinessId`. Usa `Inventory > List product categories`
+para consultar el catálogo y `Inventory > Create product category` para
+crear una categoría con un nombre de prueba distinto. Para crear una
+subcategoría, agrega `parentId` con el ID de una categoría del mismo negocio.
+La solicitud de creación guarda `productCategoryId` para
+`Inventory > Update product category` y `Inventory > Delete product category`.
+Usa el borrado solo con una categoría de prueba sin subcategorías.
+Estas solicitudes se prueban individualmente.
+
+## Unidades de medida
+
+Con la misma sesión y `demoBusinessId`, abre **Inventory** y ejecuta
+**List units of measure**, **Create unit of measure**, **Update unit of measure**
+y **Delete unit of measure** en ese orden. La creación guarda `unitOfMeasureId`
+para las dos últimas solicitudes. El ejemplo de edición desactiva la unidad
+de prueba. Usa un código de prueba que puedas eliminar al final.
+
+## Productos
+
+Inicia sesión en el negocio de prueba, carga `demoBusinessId` y ejecuta
+**Inventory → Create unit of measure** para llenar `unitOfMeasureId`, o configura
+esa variable con el ID de una unidad activa del negocio. Ejecuta **List products**
+y **Create product**. El alta guarda `productId` para **Get product** y
+**Update product**. La última petición desactiva el producto de prueba.
+Usa un SKU distinto al repetir el alta. La unidad asignada queda vinculada al
+producto.
+
+Con `productId` del producto de prueba, usa **Get product prices** y
+**Update product prices**. El ejemplo de actualización configura MXN y USD.
+Puedes enviar una sola moneda para modificarla, o enviar `null` para quitar su precio.
+
 ## Convenciones para las siguientes fases
 
 - Crear una carpeta por dominio (`Businesses`, `Branches`, `Products`, etc.).

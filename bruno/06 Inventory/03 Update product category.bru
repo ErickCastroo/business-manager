@@ -1,0 +1,36 @@
+meta {
+  name: Update product category
+  type: http
+  seq: 3
+  tags: [
+    inventory
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/product-categories/{{productCategoryId}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "name": "Bebidas de prueba actualizadas"
+  }
+}
+
+tests {
+  test("actualiza el nombre de la categoría", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getVar("productCategoryId"));
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

@@ -1,0 +1,48 @@
+meta {
+  name: Create unit of measure
+  type: http
+  seq: 6
+  tags: [
+    inventory
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/units-of-measure
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "name": "Kilogramo de prueba",
+    "code": "KG_PRUEBA",
+    "decimalPlaces": 3,
+    "isActive": true
+  }
+}
+
+script:post-response {
+  bru.setVar("unitOfMeasureId", "");
+  if (res.getStatus() === 201) {
+    bru.setVar("unitOfMeasureId", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("crea una unidad activa con tres decimales", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().data.id).to.be.a("string");
+    expect(res.getBody().data.isActive).to.equal(true);
+    expect(res.getBody().data.decimalPlaces).to.equal(3);
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

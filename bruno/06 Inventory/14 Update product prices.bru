@@ -1,0 +1,37 @@
+meta {
+  name: Update product prices
+  type: http
+  seq: 14
+  tags: [
+    inventory
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/products/{{productId}}/prices
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "MXN": "125.4321",
+    "USD": "7.25"
+  }
+}
+
+tests {
+  test("actualiza precios en las dos monedas", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.deep.equal({ MXN: "125.4321", USD: "7.2500" });
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

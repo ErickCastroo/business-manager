@@ -1,0 +1,30 @@
+meta {
+  name: Get product prices
+  type: http
+  seq: 13
+  tags: [
+    inventory
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/products/{{productId}}/prices
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+tests {
+  test("consulta los precios por moneda", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.have.all.keys("MXN", "USD");
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

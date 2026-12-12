@@ -1,0 +1,30 @@
+meta {
+  name: Get product
+  type: http
+  seq: 11
+  tags: [
+    inventory
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/products/{{productId}}
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+tests {
+  test("consulta la ficha del producto de prueba", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getVar("productId"));
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}

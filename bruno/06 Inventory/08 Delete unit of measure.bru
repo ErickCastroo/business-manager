@@ -1,0 +1,33 @@
+meta {
+  name: Delete unit of measure
+  type: http
+  seq: 8
+  tags: [
+    inventory
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/units-of-measure/{{unitOfMeasureId}}
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Business-Id: {{demoBusinessId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+tests {
+  test("elimina la unidad de prueba", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.deep.equal({
+      id: bru.getVar("unitOfMeasureId"),
+      deleted: true
+    });
+    expect(res.getBody().meta.requestId).to.be.a("string");
+  });
+}
