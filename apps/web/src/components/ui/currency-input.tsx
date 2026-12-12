@@ -4,6 +4,8 @@ import { NumericFormat } from 'react-number-format';
 import { formControlClass } from '@/components/ui/form-field';
 import { cn } from '@/lib/utils';
 
+const pastedAmountPattern = /^-?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/;
+
 type CurrencyInputProps = Pick<
   ComponentProps<'input'>,
   'className' | 'disabled' | 'name' | 'onBlur' | 'ref' | 'required'
@@ -56,6 +58,10 @@ export function CurrencyInput({
           thousandSeparator=","
           decimalSeparator="."
           allowNegative
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text').trim();
+            if (!pastedAmountPattern.test(text)) event.preventDefault();
+          }}
           isAllowed={({ value: draft }) => {
             const [integralPart = '', fractionalPart = ''] = draft.split('.');
             return (

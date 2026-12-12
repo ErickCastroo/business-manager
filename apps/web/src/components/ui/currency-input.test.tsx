@@ -44,6 +44,10 @@ it('displays grouping but submits a decimal string with all its digits', async (
   const field = screen.getByRole('textbox', { name: 'Importe' });
   expect(field).toHaveAccessibleDescription('USD');
   await user.click(field);
+  await user.type(field, 'abc');
+  await user.paste('1e3');
+  await user.paste('1.2.3');
+  expect(field).toHaveValue('');
   await user.paste('-100.25');
   expect(field).toHaveValue('');
   await user.paste('100.251');
